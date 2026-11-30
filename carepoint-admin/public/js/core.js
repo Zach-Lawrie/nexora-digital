@@ -177,7 +177,7 @@ const LOOK = {
 const nameOf = (col, id) => { const d = APP.get(col, id); return d ? d.name || d.reg || d.title || '' : ''; };
 
 /* ---------------- form engine ----------------
- field: {k, label, type: text|number|money|date|time|select|textarea|check|item|lines|rows|datalist, opts, req, half, help, show:(d)=>bool, cats, sub:[...], min, step} */
+ field: {k, label, type: text|number|money|date|time|select|textarea|check|multi|item|lines|rows|datalist, opts, req, half, help, show:(d)=>bool, cats, sub:[...], min, step} */
 function optList(o) { const a = typeof o === 'function' ? o() : o || []; return a.map((x) => (Array.isArray(x) ? x : [x, x])); }
 function itemOpts(cats) { return APP.all('items').filter((i) => !cats || cats.includes(i.cat)).sort((a, b) => a.name.localeCompare(b.name)).map((i) => [i.id, i.name + (i.unit ? ' (' + i.unit + ')' : '')]); }
 function fieldHtml(f, v, prefix) {
@@ -191,6 +191,8 @@ function fieldHtml(f, v, prefix) {
     case 'item': inp = `<select id="${id}" name="${n}" ${req}><option value="">Choose item…</option>${itemOpts(f.cats).map(([k, t]) => `<option value="${esc(k)}" ${k === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`; break;
     case 'datalist': inp = `<input id="${id}" name="${n}" value="${esc(v)}" list="${id}_l" ${req} autocomplete="off"><datalist id="${id}_l">${optList(f.opts).map(([k]) => `<option value="${esc(k)}">`).join('')}</datalist>`; break;
     case 'check': return `<label class="check ${f.half ? 'half' : ''}"><input type="checkbox" name="${n}" ${v ? 'checked' : ''}> ${esc(f.label)}</label>`;
+    case 'multi': { const vals = Array.isArray(v) ? v : v ? [v] : []; const opts = optList(f.opts); vals.filter((x) => !opts.some(([k]) => k === x)).forEach((x) => opts.push([x, x]));
+      return `<div class="fld full" data-k="${f.k}"><label>${esc(f.label)}${f.req ? ' <b class="req">*</b>' : ''}</label>${f.help ? `<small>${esc(f.help)}</small>` : ''}<div class="multi" role="group" aria-label="${esc(f.label)}">${opts.map(([k, t]) => `<label class="mchip"><input type="checkbox" name="${n}" value="${esc(k)}" ${vals.includes(k) ? 'checked' : ''}><span>${esc(t)}</span></label>`).join('')}</div></div>`; }
     case 'number': case 'money': inp = `<input id="${id}" name="${n}" type="number" inputmode="decimal" step="${f.step || (f.type === 'money' ? '0.01' : 'any')}" ${f.min != null ? `min="${f.min}"` : ''} value="${esc(v)}" ${req}>`; break;
     case 'date': inp = `<input id="${id}" name="${n}" type="date" value="${esc(v)}" ${req}>`; break;
     case 'time': inp = `<input id="${id}" name="${n}" type="time" value="${esc(v)}" ${req}>`; break;
@@ -229,6 +231,7 @@ function formSheet(title, fields, doc, onSave, opts) {
         }).filter((o) => Object.values(o).some((v) => v !== '' && v !== false));
         return;
       }
+      if (f.type === 'multi') { out[f.k] = $$(`[name="${f.k}"]`, form).filter((x) => x.checked).map((x) => x.value); return; }
       const el = form.querySelector(`[name="${f.k}"]`); if (!el) return;
       out[f.k] = f.type === 'check' ? el.checked : ['number', 'money'].includes(f.type) ? (el.value === '' ? '' : num(el.value)) : el.value.trim();
     });

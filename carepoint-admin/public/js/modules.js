@@ -58,7 +58,10 @@ function editDoc(c, r) {
   formSheet(isNew ? c.newTitle || 'Add ' + (c.one || 'record') : (c.titleOf ? c.titleOf(r) : 'Edit ' + (c.one || 'record')), fields, r || (c.defaults ? c.defaults() : {}), (d) => {
     if (c.check) c.check(d);
     const saved = APP.save(c.col, c.prep ? c.prep(d) : d, c.noteOf ? c.noteOf(d) : '');
-    toast(isNew ? (c.one ? label(c.one) + ' added' : 'Saved') : 'Saved');
+    let shown = '';
+    const dv = c.dateKey && saved && saved[c.dateKey], ps = c.key && PSTATE && PSTATE[c.key];
+    if (dv && ps && !inRange(ps, dv)) { ps.rg = monthOf(dv) === thisMonth() ? 'month' : monthOf(dv) === prevMonth(thisMonth()) ? 'last' : 'all'; shown = ` for ${fdate(dv)}. The list now shows ${ps.rg === 'month' ? 'this month' : ps.rg === 'last' ? 'last month' : 'all dates'} so you can see it`; }
+    toast((isNew ? (c.one ? label(c.one) + ' added' : 'Saved') : 'Saved') + shown);
     if (c.afterSave) c.afterSave(saved, isNew);
   }, { wide: c.wide, del: !isNew && (APP.me.role === 'admin' || (r.by === APP.me.id && Date.now() - new Date(r.at) < 864e5)) ? () => { APP.del(c.col, r.id); toast('Deleted'); } : null, extra: !isNew && c.extra ? c.extra(r) : '' });
 }
@@ -99,8 +102,11 @@ const THEATRE = {
 };
 
 /* ---------------- CLAIMS ---------------- */
+// a claim can have several errors; older claims stored just one
+const claimErrs = (c) => (Array.isArray(c.error_type) ? c.error_type : c.error_type ? [c.error_type] : []).filter(Boolean);
 const CLAIMS = {
-  key: 'claims', col: 'claims', title: 'Claims', one: 'claim', dateKey: 'date', range: 'today', ph: 'Search patient, member no.',
+  key: 'claims', col: 'claims', title: 'Claims', one: 'claim', dateKey: 'date', range: 'month',
+  check: (d) => { if (d.error && !claimErrs(d).length) throw new Error('Tick at least one error, or untick “This claim had an error”.'); if (!d.error) { d.error_type = []; d.error_note = ''; } }, ph: 'Search patient, member no.',
   search: ['patient', 'file_no', 'member_no', 'aid', 'error_type'],
   filters: [{ k: 'aid', label: 'All medical aids', opts: LOOK.aid }, { k: 'status', label: 'All statuses', opts: ['Submitted', 'Paid', 'Part paid', 'Rejected', 'Query'] }, { k: 'error', label: 'With / without errors', opts: [['yes', 'With errors'], ['no', 'No errors']], test: (r, v) => (v === 'yes' ? !!r.error : !r.error) }],
   fields: [
@@ -110,13 +116,13 @@ const CLAIMS = {
     { k: 'amount', label: 'Amount claimed', type: 'money', req: true, half: true }, { k: 'status', label: 'Status', type: 'select', opts: ['Submitted', 'Paid', 'Part paid', 'Rejected', 'Query'], def: 'Submitted', half: true },
     { k: 'paid_amount', label: 'Amount paid by medical aid', type: 'money', half: true, show: (d) => ['Paid', 'Part paid'].includes(d.status) },
     { k: 'error', label: 'This claim had an error', type: 'check' },
-    { k: 'error_type', label: 'What was the error', type: 'select', opts: LOOK.claimerr, half: true, show: (d) => d.error },
-    { k: 'error_note', label: 'Error details / fix', half: true, show: (d) => d.error },
+    { k: 'error_type', label: 'What was wrong (tick all that apply)', type: 'multi', opts: LOOK.claimerr, show: (d) => d.error },
+    { k: 'error_note', label: 'Error details / fix', type: 'textarea', rows: 3, show: (d) => d.error },
   ],
-  cols: [{ h: 'Date', f: (c) => fdate(c.date), x: (c) => c.date }, { h: 'Medical aid', f: (c) => `<b>${esc(c.aid)}</b>`, x: (c) => c.aid }, { h: 'Patient', f: (c) => esc(c.patient) + (c.member_no ? `<br><span class="muted sm">${esc(c.member_no)}</span>` : ''), x: (c) => c.patient }, { h: 'Seen as', k: 'kind' }, { h: 'Amount', num: true, f: (c) => money(c.amount), x: (c) => num(c.amount) }, { h: 'Status', f: (c) => pill(c.status, { Paid: 'ok', Rejected: 'bad', Query: 'warn', 'Part paid': 'warn' }[c.status] || 'info'), x: (c) => c.status }, { h: 'Error', f: (c) => (c.error ? pill(c.error_type || 'Error', 'bad') : ''), x: (c) => (c.error ? c.error_type || 'Error' : '') }],
+  cols: [{ h: 'Date', f: (c) => fdate(c.date), x: (c) => c.date }, { h: 'Medical aid', f: (c) => `<b>${esc(c.aid)}</b>`, x: (c) => c.aid }, { h: 'Patient', f: (c) => esc(c.patient) + (c.member_no ? `<br><span class="muted sm">${esc(c.member_no)}</span>` : ''), x: (c) => c.patient }, { h: 'Seen as', k: 'kind' }, { h: 'Amount', num: true, f: (c) => money(c.amount), x: (c) => num(c.amount) }, { h: 'Status', f: (c) => pill(c.status, { Paid: 'ok', Rejected: 'bad', Query: 'warn', 'Part paid': 'warn' }[c.status] || 'info'), x: (c) => c.status }, { h: 'Errors', f: (c) => (c.error ? (claimErrs(c).length ? claimErrs(c) : ['Error']).map((e) => pill(e, 'bad')).join(' ') : ''), x: (c) => (c.error ? claimErrs(c).join('; ') || 'Error' : '') }, { h: 'Error details', f: (c) => (c.error ? esc(c.error_note || '') : ''), x: (c) => (c.error ? c.error_note || '' : '') }],
   top: (rows) => {
     const by = Object.entries(groupBy(rows, 'aid')).map(([a, arr]) => ({ a, n: arr.length, amt: sum(arr, 'amount'), err: arr.filter((c) => c.error).length })).sort((x, y) => y.n - x.n);
-    const errs = Object.entries(groupBy(rows.filter((c) => c.error), (c) => c.error_type || 'Other')).map(([k, a]) => [k, a.length]).sort((a, b) => b[1] - a[1]);
+    const errs = Object.entries(rows.filter((c) => c.error).flatMap((c) => (claimErrs(c).length ? claimErrs(c) : ['Other'])).reduce((o, e) => ((o[e] = (o[e] || 0) + 1), o), {})).sort((a, b) => b[1] - a[1]);
     const seen = APP.all('patients').filter((p) => p.date === today() && p.payer && p.payer !== 'Cash');
     return `${stats([[rows.length, 'claims'], [money(sum(rows, 'amount')), 'total claimed'], [rows.filter((c) => c.error).length, 'with errors', rows.some((c) => c.error) ? 'alert' : ''], [money(sum(rows.filter((c) => ['Paid', 'Part paid'].includes(c.status)), 'paid_amount')), 'paid by medical aids']])}
       <div class="grid2"><div class="card"><h3>Per medical aid</h3>${table([{ h: 'Medical aid', f: (r) => `<b>${esc(r.a)}</b>` }, { h: 'Claims', num: true, k: 'n' }, { h: 'Amount', num: true, f: (r) => money(r.amt) }, { h: 'Errors', num: true, f: (r) => (r.err ? pill(r.err, 'bad') : '0') }], by, { empty: 'No claims in this period.' })}</div>
