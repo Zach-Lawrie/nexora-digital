@@ -57,13 +57,16 @@ function editDoc(c, r) {
   const fields = typeof c.fields === 'function' ? c.fields(r) : c.fields;
   formSheet(isNew ? c.newTitle || 'Add ' + (c.one || 'record') : (c.titleOf ? c.titleOf(r) : 'Edit ' + (c.one || 'record')), fields, r || (c.defaults ? c.defaults() : {}), (d) => {
     if (c.check) c.check(d);
+    const fEl = c.attach && $('#sheet [data-newfile]'), file = fEl && fEl.files && fEl.files[0];
     const saved = APP.save(c.col, c.prep ? c.prep(d) : d, c.noteOf ? c.noteOf(d) : '');
+    if (file) attachAfterSave(c.col, saved, file);
     let shown = '';
     const dv = c.dateKey && saved && saved[c.dateKey], ps = c.key && PSTATE && PSTATE[c.key];
     if (dv && ps && !inRange(ps, dv)) { ps.rg = monthOf(dv) === thisMonth() ? 'month' : monthOf(dv) === prevMonth(thisMonth()) ? 'last' : 'all'; shown = ` for ${fdate(dv)}. The list now shows ${ps.rg === 'month' ? 'this month' : ps.rg === 'last' ? 'last month' : 'all dates'} so you can see it`; }
     toast((isNew ? (c.one ? label(c.one) + ' added' : 'Saved') : 'Saved') + shown);
     if (c.afterSave) c.afterSave(saved, isNew);
-  }, { wide: c.wide, del: !isNew && (APP.me.role === 'admin' || (r.by === APP.me.id && Date.now() - new Date(r.at) < 864e5)) ? () => { APP.del(c.col, r.id); toast('Deleted'); } : null, extra: !isNew && c.extra ? c.extra(r) : '' });
+  }, { wide: c.wide, del: !isNew && (APP.me.role === 'admin' || (r.by === APP.me.id && Date.now() - new Date(r.at) < 864e5)) ? () => { APP.del(c.col, r.id); toast('Deleted'); } : null, extra: isNew ? (c.attach ? newFileHtml(c.attach) : '') : c.extra ? c.extra(r) : '' });
+  if (!isNew && c.attach) setTimeout(() => { const fb = $('#sheet [data-files]'); if (fb) filesBox(fb, c.col, r, canW, c.attach); }, 40);
 }
 function viewDoc(c, r) {
   const fields = (typeof c.fields === 'function' ? c.fields(r) : c.fields).filter((f) => !f.hide && r[f.k] !== undefined && r[f.k] !== '');
@@ -119,7 +122,7 @@ const CLAIMS = {
     { k: 'error_type', label: 'What was wrong (tick all that apply)', type: 'multi', opts: LOOK.claimerr, show: (d) => d.error },
     { k: 'error_note', label: 'Error details / fix', type: 'textarea', rows: 3, show: (d) => d.error },
   ],
-  cols: [{ h: 'Date', f: (c) => fdate(c.date), x: (c) => c.date }, { h: 'Medical aid', f: (c) => `<b>${esc(c.aid)}</b>`, x: (c) => c.aid }, { h: 'Patient', f: (c) => esc(c.patient) + (c.member_no ? `<br><span class="muted sm">${esc(c.member_no)}</span>` : ''), x: (c) => c.patient }, { h: 'Seen as', k: 'kind' }, { h: 'Amount', num: true, f: (c) => money(c.amount), x: (c) => num(c.amount) }, { h: 'Status', f: (c) => pill(c.status, { Paid: 'ok', Rejected: 'bad', Query: 'warn', 'Part paid': 'warn' }[c.status] || 'info'), x: (c) => c.status }, { h: 'Errors', f: (c) => (c.error ? (claimErrs(c).length ? claimErrs(c) : ['Error']).map((e) => pill(e, 'bad')).join(' ') : ''), x: (c) => (c.error ? claimErrs(c).join('; ') || 'Error' : '') }, { h: 'Error details', f: (c) => (c.error ? esc(c.error_note || '') : ''), x: (c) => (c.error ? c.error_note || '' : '') }],
+  cols: [{ h: 'Date', f: (c) => fdate(c.date), x: (c) => c.date }, { h: 'Medical aid', f: (c) => `<b>${esc(c.aid)}</b>`, x: (c) => c.aid }, { h: 'Patient', f: (c) => esc(c.patient) + (c.member_no ? `<br><span class="muted sm">${esc(c.member_no)}</span>` : ''), x: (c) => c.patient }, { h: 'Seen as', k: 'kind' }, { h: 'Amount', num: true, f: (c) => money(c.amount), x: (c) => num(c.amount) }, { h: 'Status', f: (c) => pill(c.status, { Paid: 'ok', Rejected: 'bad', Query: 'warn', 'Part paid': 'warn' }[c.status] || 'info'), x: (c) => c.status }, { h: 'Errors', f: (c) => (c.error ? (claimErrs(c).length ? claimErrs(c) : ['Error']).map((e) => pill(e, 'bad')).join(' ') : ''), x: (c) => (c.error ? claimErrs(c).join('; ') || 'Error' : '') }, { h: 'Error details', f: (c) => (c.error ? esc(c.error_note || '') : ''), x: (c) => (c.error ? c.error_note || '' : '') }, { h: 'Copy', f: (c) => (c.files_n ? `<span title="Claim copy attached">📎 ${c.files_n}</span>` : ''), x: (c) => c.files_n || 0 }],
   top: (rows) => {
     const by = Object.entries(groupBy(rows, 'aid')).map(([a, arr]) => ({ a, n: arr.length, amt: sum(arr, 'amount'), err: arr.filter((c) => c.error).length })).sort((x, y) => y.n - x.n);
     const errs = Object.entries(rows.filter((c) => c.error).flatMap((c) => (claimErrs(c).length ? claimErrs(c) : ['Other'])).reduce((o, e) => ((o[e] = (o[e] || 0) + 1), o), {})).sort((a, b) => b[1] - a[1]);
@@ -129,6 +132,8 @@ const CLAIMS = {
       <div class="card"><h3>Errors found</h3>${barChart(errs, { tone: 'r' })}<h3 class="mt">Medical aid patients seen today</h3>${seen.length ? table([{ h: 'Medical aid', f: (r) => esc(r[0]) }, { h: 'Patients', num: true, f: (r) => r[1].length }, { h: 'Admitted', num: true, f: (r) => r[1].filter((p) => p.outcome === 'Admitted').length }], Object.entries(groupBy(seen, 'payer'))) : '<p class="muted sm">Recorded in Health data → Patients seen (choose the medical aid under “Payment”).</p>'}</div></div>`;
   },
   titleOf: (c) => c.patient + ' · ' + c.aid,
+  attach: { label: 'Attach the claim (photo or PDF)', heading: 'Claim copies', button: 'Attach claim photo or PDF', help: 'Handy for claims with errors: open the claim later to see exactly what was sent.' },
+  extra: () => '<div class="card mt" data-files></div>',
 };
 
 /* ---------------- CASH BOOK ---------------- */
@@ -460,8 +465,11 @@ async function shrinkImage(file) {
   return new File([blob], file.name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' });
 }
 async function uploadFile(col, docId, file, onp) {
-  if (!navigator.onLine) throw new Error('Attaching files needs network. The licence details are saved; attach the scan when you are online.');
-  if (APP.outbox.some((o) => o.col === col && o.id === docId)) { await APP.sync(); if (APP.outbox.some((o) => o.col === col && o.id === docId)) throw new Error('Still saving the record. Try again in a moment.'); }
+  if (!navigator.onLine) throw new Error('Attaching files needs network. The record is saved; attach the file when you are online.');
+  // the record must reach the server before a file can be attached to it; wait up to 30 seconds
+  const pending = () => APP.outbox.some((o) => o.col === col && o.id === docId);
+  for (let i = 0; pending() && i < 60; i++) { if (!APP.syncing) { try { await APP.sync(); } catch (e) {} } if (pending()) await new Promise((r) => setTimeout(r, 500)); }
+  if (pending()) throw new Error('Still saving the record. Try again in a moment.');
   file = await shrinkImage(file);
   if (file.size > 15 * 1048576) throw new Error('That file is bigger than 15 MB. Scan it at a lower quality or as a photo.');
   const buf = new Uint8Array(await file.arrayBuffer()), CH = 700000;
@@ -472,15 +480,23 @@ async function uploadFile(col, docId, file, onp) {
   }
   return (await api(`files/${id}/finish`, {})).file;
 }
-async function filesBox(box, col, doc, canW) {
+// a file picked while adding a record is uploaded as soon as the record is saved
+const newFileHtml = (a) => `<div class="fld full"><label>${esc(a.label)} <span class="muted sm">(optional)</span></label><input type="file" data-newfile accept="application/pdf,image/*"><small>${esc(a.help || 'Take a photo or choose a PDF. It is attached when you save.')}</small></div>`;
+async function attachAfterSave(col, saved, file) {
+  toast('Saved. Attaching the copy…');
+  try { await uploadFile(col, saved.id, file); APP.save(col, { ...APP.get(col, saved.id), files_n: (APP.get(col, saved.id).files_n || 0) + 1 }); toast('Copy attached'); }
+  catch (e) { toast(e.message + ' Open the record later to attach it.', true); }
+}
+async function filesBox(box, col, doc, canW, a) {
+  a = a || { heading: 'Scanned copies', button: 'Attach scan or photo' };
   box.innerHTML = '<p class="muted sm">Loading attachments…</p>';
   let files = [];
   try { files = (await api(`files?col=${col}&doc=${encodeURIComponent(doc.id)}`)).files; } catch (e) { box.innerHTML = `<p class="muted sm">${navigator.onLine ? esc(e.message) : 'Attachments show when you are online.'}</p>`; return; }
-  box.innerHTML = `<h3>Scanned copies</h3>${files.length ? `<ul class="files">${files.map((f) => `<li><a href="/api/files/${f.id}" target="_blank" rel="noopener">${/^image\//.test(f.mime) ? '🖼' : '📄'} ${esc(f.name)}</a> <span class="muted sm">${fnum(f.size / 1024)} KB · ${fdate(f.at)} · ${esc(f.by_name || '')}</span>${canW && APP.me.role === 'admin' ? ` <button type="button" class="btn sm ghost danger" data-fdel="${f.id}">Remove</button>` : ''}</li>`).join('')}</ul>` : '<p class="muted sm">No copy attached yet.</p>'}
-    ${canW ? `<label class="btn sm ghost upl">Attach scan or photo<input type="file" accept="application/pdf,image/*" capture="environment" hidden></label> <span class="muted sm" data-prog></span>` : ''}`;
+  box.innerHTML = `<h3>${esc(a.heading)}</h3>${files.length ? `<ul class="files">${files.map((f) => `<li><a href="/api/files/${f.id}" target="_blank" rel="noopener">${/^image\//.test(f.mime) ? '🖼' : '📄'} ${esc(f.name)}</a> <span class="muted sm">${fnum(f.size / 1024)} KB · ${fdate(f.at)} · ${esc(f.by_name || '')}</span>${canW && APP.me.role === 'admin' ? ` <button type="button" class="btn sm ghost danger" data-fdel="${f.id}">Remove</button>` : ''}</li>`).join('')}</ul>` : '<p class="muted sm">No copy attached yet.</p>'}
+    ${canW ? `<label class="btn sm ghost upl">${esc(a.button)}<input type="file" accept="application/pdf,image/*" ${col === 'licences' ? 'capture="environment"' : ''} hidden></label> <span class="muted sm" data-prog></span>` : ''}`;
   const inp = $('input[type=file]', box);
-  if (inp) inp.onchange = async () => { const f = inp.files[0]; if (!f) return; const pr = $('[data-prog]', box); try { pr.textContent = 'Uploading…'; await uploadFile(col, doc.id, f, (p) => (pr.textContent = `Uploading ${p}%`)); toast('Copy attached'); APP.save(col, { ...APP.get(col, doc.id), files_n: files.length + 1 }); filesBox(box, col, doc, canW); } catch (e) { pr.textContent = ''; toast(e.message, true); } };
-  $$('[data-fdel]', box).forEach((b) => (b.onclick = () => confirmBox('Remove this scanned copy?', 'Remove', async () => { try { await api(`files/${b.dataset.fdel}/delete`, {}); APP.save(col, { ...APP.get(col, doc.id), files_n: Math.max(0, files.length - 1) }); filesBox(box, col, doc, canW); } catch (e) { toast(e.message, true); } })));
+  if (inp) inp.onchange = async () => { const f = inp.files[0]; if (!f) return; const pr = $('[data-prog]', box); try { pr.textContent = 'Uploading…'; await uploadFile(col, doc.id, f, (p) => (pr.textContent = `Uploading ${p}%`)); toast('Copy attached'); APP.save(col, { ...APP.get(col, doc.id), files_n: files.length + 1 }); filesBox(box, col, doc, canW, a); } catch (e) { pr.textContent = ''; toast(e.message, true); } };
+  $$('[data-fdel]', box).forEach((b) => (b.onclick = () => confirmBox('Remove this scanned copy?', 'Remove', async () => { try { await api(`files/${b.dataset.fdel}/delete`, {}); APP.save(col, { ...APP.get(col, doc.id), files_n: Math.max(0, files.length - 1) }); filesBox(box, col, doc, canW, a); } catch (e) { toast(e.message, true); } })));
 }
 const LICENCES = {
   key: 'licences', col: 'licences', title: 'Licences & compliance', one: 'licence', ph: 'Search licence, authority, number',
