@@ -2,16 +2,17 @@
 'use strict';
 const STOCKERS = () => ['admin', 'store', 'nic', 'accounts', 'dept'].includes(APP.me.role);
 const NAV = [
-  ['Overview', [['dashboard', 'Dashboard', '◧', () => true], ['overview', 'Departments overview', '▦', () => APP.can('patients') && DEPT_ALL.includes(APP.me.role)], ['search', 'Search', '⌕', () => true]]],
+  ['Overview', [['dashboard', 'Dashboard', '◧', () => true], ['overview', 'Departments overview', '▦', () => APP.can('patients') && DEPT_ALL.includes(APP.me.role)], ['daily', 'Daily summary', '☀', () => APP.me.role !== 'kiosk'], ['insights', 'Insights', '✦', () => ['admin', 'accounts'].includes(APP.me.role)], ['search', 'Search', '⌕', () => true]]],
+  ['Patients', [['register', 'Patient register', '☷', () => APP.can('register')], ['appts', 'Appointments', '▦', () => APP.can('appts')], ['invoices', 'Patient invoices', '₪', () => APP.can('invoices')]]],
   ['Stock', [['medical', 'Drugs & sundries', '✚', STOCKERS], ['requests', 'Department requests', '⇄', () => APP.can('requests')], ['deptuse', 'Department usage', '▤', () => APP.can('deptuse')], ['misuse', 'Misuse check', '⚑', () => APP.can('counts') && APP.me.role !== 'kiosk'], ['closing', 'Monthly closing', '▥', () => APP.can('counts') && APP.me.role !== 'kiosk'], ['orders', 'Procurement', '⎘', () => APP.can('orders')], ['suppliers', 'Suppliers', '☏', () => APP.can('suppliers') && APP.me.role !== 'kiosk'], ['stationery', 'Stationery', '✎', STOCKERS], ['registers', 'Books, cards & registers', '▣', STOCKERS], ['groceries', 'Groceries', '◍', STOCKERS]]],
   ['Kiosk', [['kiosk', 'Kiosk refreshments', '☕', () => APP.can('moves') && ['admin', 'kiosk', 'accounts', 'store'].includes(APP.me.role)]]],
   ['Money', [['theatres', 'Theatres', '✂', () => APP.can('theatres')], ['claims', 'Claims', '⧉', () => APP.can('claims')], ['cash', 'Cash book', '$', () => APP.can('cash')], ['petty', 'Petty cash', '¢', () => APP.can('petty')]]],
   ['Operations', [['licences', 'Licences & compliance', '✓', () => APP.can('licences')], ['assets', 'Assets', '◫', () => APP.can('assets')], ['repairs', 'Maintenance & repairs', '⚒', () => APP.can('repairs')], ['vehicles', 'Vehicles', '⛟', () => APP.can('vehicles')]]],
-  ['People', [['attendance', 'Attendance register', '◷', () => true], ['employees', 'Employees', '☺', () => APP.can('employees')], ['leave', 'Leave', '✈', () => APP.can('leave')]]],
+  ['People', [['messages', 'Messages', '✉', () => APP.can('messages')], ['approvals', 'Approvals', '✔', () => APP.can('approvals')], ['roster', 'Duty rosters', '▤', () => APP.can('rosters')], ['attendance', 'Attendance register', '◷', () => true], ['employees', 'Employees', '☺', () => APP.can('employees')], ['leave', 'Leave', '✈', () => APP.can('leave')]]],
   ['Management', [['meetings', 'Meetings & minutes', '❝', () => APP.can('meetings')], ['goals', 'Strategic plan', '◎', () => APP.can('goals')]]],
   ['Health data', [['patients', 'Patients seen', '♥', () => APP.can('patients')], ['births', 'Deliveries', '✿', () => APP.can('births')], ['epi', 'Disease patterns', '∿', () => APP.can('patients') && APP.me.role !== 'dept']]],
   ['Reports', [['reports', 'Monthly report', '▦', () => APP.me.role !== 'kiosk' && APP.me.role !== 'dept']]],
-  ['Admin', [['settings', 'Settings', '⚙', () => APP.me.role === 'admin'], ['users', 'Users & logins', '⚿', () => APP.me.role === 'admin'], ['backup', 'Backup & restore', '⛁', () => APP.me.role === 'admin'], ['audit', 'Activity log', '☰', () => APP.me.role === 'admin']]],
+  ['Admin', [['settings', 'Settings', '⚙', () => APP.me.role === 'admin'], ['users', 'Users & logins', '⚿', () => APP.me.role === 'admin'], ['backup', 'Backup & restore', '⛁', () => APP.me.role === 'admin'], ['audit', 'Activity log', '☰', () => APP.me.role === 'admin'], ['integrations', 'Integrations', '⇆', () => APP.me.role === 'admin']]],
 ];
 const PAGES = {
   dashboard: { t: 'Dashboard', r: dashboard }, search: { t: 'Search', r: searchPage },
@@ -23,6 +24,7 @@ const PAGES = {
   attendance: { t: 'Attendance register', r: attendancePage }, employees: { t: 'Employees', r: (el) => crud(el, EMPLOYEES) }, leave: { t: 'Leave', r: (el) => crud(el, LEAVE) },
   meetings: { t: 'Meetings & minutes', r: (el) => crud(el, MEETINGS) }, goals: { t: 'Strategic plan', r: (el) => crud(el, GOALS) },
   patients: { t: 'Patients seen / admitted', r: (el) => crud(el, PATIENTS) }, births: { t: 'Deliveries', r: (el) => crud(el, BIRTHS) }, epi: { t: 'Disease patterns', r: epiPage }, dept: { t: 'Department', r: deptPage }, overview: { t: 'Departments overview', r: overviewPage },
+  register: { t: 'Patient register', r: (el) => crud(el, REGISTER) }, appts: { t: 'Appointments', r: apptsPage }, invoices: { t: 'Patient invoices', r: (el) => crud(el, INVOICES) }, roster: { t: 'Duty rosters', r: rosterPage }, messages: { t: 'Messages', r: messagesPage }, approvals: { t: 'Approvals', r: approvalsPage }, daily: { t: 'Daily summary', r: dailyPage }, insights: { t: 'Insights', r: insightsPage }, integrations: { t: 'Integrations', r: (el) => (typeof integrationsPage === 'function' ? integrationsPage(el) : null) },
   reports: { t: 'Monthly report', r: reportsPage }, settings: { t: 'Settings', r: settingsPage }, users: { t: 'Users & logins', r: usersPage }, backup: { t: 'Backup & restore', r: backupPage }, audit: { t: 'Activity log', r: auditPage }, account: { t: 'My account', r: accountPage },
 };
 let ROUTE = 'dashboard';
@@ -37,6 +39,7 @@ function allowed(k) { if (k === 'dept') return deptList().length > 0; for (const
 function go(k) { location.hash = '#/' + k; }
 function rerender() { const el = $('#main'); if (!el) return; const y = el.scrollTop; try { PAGES[ROUTE].r(el); } catch (e) { console.error(e); el.innerHTML = `<div class="empty">This page hit a problem: ${esc(e.message)}</div>`; } el.scrollTop = y; }
 function route() {
+  if (typeof closeSheet === 'function' && document.querySelector('#sheet.on')) closeSheet();
   const k = (location.hash.match(/^#\/([a-z]+)/) || [])[1] || 'dashboard';
   ROUTE = PAGES[k] && allowed(k) ? k : 'dashboard';
   $('#title').textContent = PAGES[ROUTE].t;
@@ -55,8 +58,9 @@ function shell() {
     <nav id="nav">${navHtml()}</nav>
     <div class="me-i">${installBtn('sm ghost light')}</div><div class="me"><a href="#/account"><b>${esc(APP.me.name)}</b><span>${esc(APP.roles[APP.me.role])}${APP.me.dept ? ' · ' + esc(APP.me.dept) : ''}</span></a><button class="btn sm ghost" id="logout">Sign out</button></div></aside>
     <div id="shade"></div>
-    <section id="page"><header id="top"><button id="menu" aria-label="Menu">☰</button><h1 id="title"></h1><span class="sp"></span><input id="gsearch" type="search" placeholder="Search item, patient, vehicle, staff" aria-label="Search"><span id="sync" class="sync"></span></header><main id="main"></main></section>`;
+    <section id="page"><header id="top"><button id="menu" aria-label="Menu">☰</button><h1 id="title"></h1><span class="sp"></span><input id="gsearch" type="search" placeholder="Search patients, stock, staff, invoices…" aria-label="Search"><span class="sp hide-m"></span><span id="sync" class="sync"></span><button id="bell" class="bell" aria-label="Notifications">🔔<em id="bellN" hidden></em></button><a class="who" href="#/account"><span class="av">${esc(APP.me.name.split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase())}</span><span class="hide-m"><b>${esc(APP.me.name)}</b><small>${esc(APP.roles[APP.me.role])}</small></span></a></header><main id="main"></main></section>`;
   $('#menu').onclick = () => document.body.classList.toggle('navopen');
+  $('#bell').onclick = bellPanel;
   $('#shade').onclick = () => document.body.classList.remove('navopen');
   $('#logout').onclick = async () => { if (APP.outbox.length && !confirm(APP.outbox.length + ' changes are not saved to the server yet. Sign out anyway? They will be lost.')) return; try { await api('logout', {}); } catch (e) {} indexedDB.deleteDatabase('cp-' + APP.me.id); location.reload(); };
   $('#gsearch').onkeydown = (e) => { if (e.key === 'Enter') { PS('search', {}).q = e.target.value; go('search'); if (ROUTE === 'search') rerender(); } };
@@ -65,7 +69,11 @@ function shell() {
 function badges() {
   const b = { requests: APP.can('requests') ? APP.all('requests').filter((r) => r.status === 'pending').length : 0, medical: APP.can('items') ? lowItems(['drug', 'sundry']).length : 0, repairs: APP.all('repairs').filter(repairLate).length, orders: APP.can('orders') ? APP.all('orders').filter((o) => ['Late', 'Closed short'].includes(orderStatus(o)[0])).length : 0, licences: APP.can('licences') ? APP.all('licences').filter(licDue).length : 0, meetings: APP.can('meetings') ? openActions().filter((a) => a.due && a.due < today()).length : 0 };
   if (APP.can('requests')) APP.all('requests').filter((r) => r.status === 'pending' && r.dept).forEach((r) => { b['d:' + r.dept] = (b['d:' + r.dept] || 0) + 1; });
+  b.messages = typeof unreadCount === 'function' ? unreadCount() : 0;
+  if (APP.can('approvals')) b.approvals = APP.me.role === 'admin' ? APP.all('approvals').filter((x) => x.status === 'pending').length : 0;
+  if (APP.can('appts')) b.appts = APP.all('appts').filter((x) => x.status === 'Requested').length;
   $$('[data-badge]').forEach((e) => { const n = b[e.dataset.badge]; e.textContent = n ? n : ''; e.hidden = !n; });
+  const bn = $('#bellN'); if (bn && typeof notes === 'function') { const n = notes().length; bn.textContent = n > 99 ? '99+' : n; bn.hidden = !n; }
 }
 APP.listeners.push(() => { if (APP.me && $('#main')) { const sig = JSON.stringify(deptList()); if (sig !== NAVSIG) { NAVSIG = sig; $('#nav').innerHTML = navHtml(); const cur = ROUTE === 'dept' ? 'dept/' + currentDept() : ROUTE; $$('#nav a').forEach((x) => x.setAttribute('aria-current', x.dataset.k === cur ? 'page' : 'false')); } const h = APP.settings().hospital, b = $('#side .brand b'); if (b && b.textContent !== h) { b.textContent = h; document.title = h + ' · CarePoint Admin'; } rerender(); badges(); } });
 
@@ -108,19 +116,50 @@ function dashboard(el) {
   if (APP.can('patients')) tiles.push(['patients', APP.all('patients').filter((p) => p.date === t).length, 'patients recorded today']);
   if (APP.can('births')) tiles.push(['births', APP.all('births').filter((b) => monthOf(b.date) === thisMonth()).length, 'deliveries this month']);
   const myAtt = APP.me.emp && APP.all('attendance').find((a) => a.emp === APP.me.emp && a.date === t);
-  el.innerHTML = `<p class="hello">Good ${new Date().getHours() < 12 ? 'morning' : new Date().getHours() < 17 ? 'afternoon' : 'evening'}, ${esc(APP.me.name.split(' ')[0])}. ${new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}.${APP.me.emp && !myAtt ? ' <a href="#/attendance">Sign in to the register</a>.' : ''}</p>
-    <div class="tiles">${tiles.map(([k, v, l, tone]) => `<a class="tile ${tone || ''}" href="#/${k}"><b>${v}</b><span>${esc(l)}</span></a>`).join('')}</div>
+  if (APP.can('appts')) tiles.unshift(['appts', APP.all('appts').filter((x) => x.date === t && x.status !== 'Cancelled').length, "appointments today"]);
+  if (APP.can('invoices')) tiles.push(['invoices', money(sum(APP.all('invoices').filter((v) => !['Paid', 'Cancelled'].includes(v.status)), (v) => Math.max(0, num(v.total) - num(v.paid)))), 'owed on patient invoices']);
+  const subBad = APP.sub && APP.me.role === 'admin' && APP.sub.invoice && APP.sub.invoice.due < t;
+  el.innerHTML = `<div class="welcome"><div><h2>Welcome back, ${esc(APP.me.name.split(' ')[0])}</h2><p class="muted">Here’s what’s happening at ${esc(APP.settings().hospital)} today.${APP.me.emp && !myAtt ? ' <a href="#/attendance">Sign in to the register</a>.' : ''}</p></div><span class="datechip">▦ ${new Date().toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}</span></div>
+    ${subBad ? `<div class="note bad">Your CarePoint subscription invoice ${esc(APP.sub.invoice.no)} (${money(APP.sub.invoice.amount)}) was due on ${fdate(APP.sub.invoice.due)}. Please contact Nexora Digital.</div>` : ''}
+    <div class="tiles">${tiles.map(([k, v, l, tone]) => `<a class="tile ${tone || ''}" href="#/${k}"><span class="ti ti-${tileColor(k)}">${tileIcon(k)}</span><span class="tv"><b>${v}</b><span>${esc(l)}</span></span>${spark(k)}</a>`).join('')}</div>
+    ${APP.can('appts') || APP.me.role !== 'kiosk' ? `<div class="grid2">${APP.can('appts') ? todaysAppts() : ''}<div class="card"><div class="ch"><h3>Recent activity</h3><a class="sm" href="#/${APP.me.role === 'admin' ? 'audit' : 'daily'}">View all</a></div>${recentActivity()}</div></div><div class="mt"></div>` : ''}
     <div class="grid2"><div class="card"><h3>Alerts ${A.length ? `<span class="pill bad">${A.length}</span>` : ''}</h3>${A.length ? `<ul class="alerts">${A.slice(0, 40).map((a) => `<li class="${a.tone}"><a href="#/${a.k}">${esc(a.text)}</a></li>`).join('')}</ul>${A.length > 40 ? `<p class="muted sm">and ${A.length - 40} more</p>` : ''}` : '<div class="empty ok">All clear. Nothing needs your attention right now.</div>'}</div>
-    <div class="card"><h3>Quick actions</h3><div class="qa">${[
+    <div class="card"><h3>Quick actions</h3><div class="qa qa-list">${[
+      APP.can('register', true) && ['New patient', () => editDoc(REGISTER, null)], APP.can('appts', true) && ['Book appointment', () => bookAppt()], APP.can('invoices', true) && ['New invoice', () => editDoc(INVOICES, null)],
       APP.can('moves', true) && APP.me.role !== 'kiosk' && ['Stock in', () => stockIn()], APP.can('moves', true) && APP.me.role !== 'kiosk' && ['Stock out', () => stockOut({ cats: ['drug', 'sundry', 'stationery', 'register'] })],
       APP.can('requests', true) && ['Request stock', () => requestForm()], APP.can('deptuse', true) && ['Record use on patient', deptUseForm],
       APP.can('patients', true) && ['Record patient', () => editDoc(PATIENTS, null)], APP.can('births', true) && ['Record delivery', () => editDoc(BIRTHS, null)],
       APP.can('theatres', true) && ['Theatre case', () => editDoc(THEATRE, null)], APP.can('claims', true) && ['Add claim', () => editDoc(CLAIMS, null)], APP.can('cash', true) && ['Day & night sales', () => salesForm()], APP.can('cash', true) && ['Cash book payment', () => editDoc(PAYMENT, null)],
       ['Report a repair', () => editDoc(REPAIRS, null)], APP.can('trips', true) && ['Log a trip', () => editDoc(TRIPS, null)], APP.can('meetings', true) && ['Record a meeting', () => editDoc(MEETINGS, null)],
-    ].filter(Boolean).map(([t], i) => `<button class="btn ghost" data-qa="${i}">${esc(t)}</button>`).join('')}</div></div></div>`;
-  const qa = [APP.can('moves', true) && APP.me.role !== 'kiosk' && (() => stockIn()), APP.can('moves', true) && APP.me.role !== 'kiosk' && (() => stockOut({ cats: ['drug', 'sundry', 'stationery', 'register'] })), APP.can('requests', true) && (() => requestForm()), APP.can('deptuse', true) && deptUseForm, APP.can('patients', true) && (() => editDoc(PATIENTS, null)), APP.can('births', true) && (() => editDoc(BIRTHS, null)), APP.can('theatres', true) && (() => editDoc(THEATRE, null)), APP.can('claims', true) && (() => editDoc(CLAIMS, null)), APP.can('cash', true) && (() => editDoc(CASH, null)), () => editDoc(REPAIRS, null), APP.can('trips', true) && (() => editDoc(TRIPS, null)), APP.can('meetings', true) && (() => editDoc(MEETINGS, null))].filter(Boolean);
+    ].filter(Boolean).map(([t], i) => `<button class="qa-i" data-qa="${i}"><span class="ti ti-${['t', 'b', 'p', 'o'][i % 4]}">${qaIcon(t)}</span><span>${esc(t)}</span><span class="chev">›</span></button>`).join('')}</div></div></div>`;
+  const qa = [APP.can('register', true) && (() => editDoc(REGISTER, null)), APP.can('appts', true) && (() => bookAppt()), APP.can('invoices', true) && (() => editDoc(INVOICES, null)), APP.can('moves', true) && APP.me.role !== 'kiosk' && (() => stockIn()), APP.can('moves', true) && APP.me.role !== 'kiosk' && (() => stockOut({ cats: ['drug', 'sundry', 'stationery', 'register'] })), APP.can('requests', true) && (() => requestForm()), APP.can('deptuse', true) && deptUseForm, APP.can('patients', true) && (() => editDoc(PATIENTS, null)), APP.can('births', true) && (() => editDoc(BIRTHS, null)), APP.can('theatres', true) && (() => editDoc(THEATRE, null)), APP.can('claims', true) && (() => editDoc(CLAIMS, null)), APP.can('cash', true) && (() => editDoc(CASH, null)), () => editDoc(REPAIRS, null), APP.can('trips', true) && (() => editDoc(TRIPS, null)), APP.can('meetings', true) && (() => editDoc(MEETINGS, null))].filter(Boolean);
   $$('[data-qa]', el).forEach((b) => (b.onclick = () => qa[b.dataset.qa]()));
 }
+
+const TILE_ICON = { appts: '▦', medical: '✚', theatres: '✂', claims: '⧉', licences: '✓', repairs: '⚒', vehicles: '⛟', orders: '⇄', meetings: '❝', kiosk: '☕', cash: '$', requests: '⇆', patients: '♥', births: '✿', invoices: '₪' };
+const tileIcon = (k) => TILE_ICON[k] || '•';
+const tileColor = (k) => ({ appts: 'b', patients: 't', births: 'p', cash: 'g', invoices: 'o', claims: 'o', medical: 'r', repairs: 'o', theatres: 'p' }[k] || 't');
+const qaIcon = (t) => (/patient/i.test(t) ? '＋' : /appoint/i.test(t) ? '▦' : /invoice|claim|sales|payment/i.test(t) ? '$' : /stock|request/i.test(t) ? '⇄' : /deliver/i.test(t) ? '✿' : /theatre/i.test(t) ? '✂' : /repair/i.test(t) ? '⚒' : /trip/i.test(t) ? '⛟' : /meeting/i.test(t) ? '❝' : '›');
+// a small 14-day trend line under the tiles that have a daily count
+function spark(k) {
+  const days = Array.from({ length: 14 }, (_, i) => addDays(today(), i - 13)), cnt = (col, f) => days.map((d) => APP.all(col).filter((x) => x.date === d && (!f || f(x))).length);
+  const v = k === 'patients' && APP.can('patients') ? cnt('patients') : k === 'appts' && APP.can('appts') ? cnt('appts', (a) => a.status !== 'Cancelled') : k === 'claims' && APP.can('claims') ? cnt('claims') : k === 'births' && APP.can('births') ? cnt('births') : k === 'theatres' && APP.can('theatres') ? cnt('theatres') : k === 'cash' && APP.can('cash') ? days.map((d) => sum(APP.all('cash').filter((x) => x.date === d && x.kind === 'Income'), 'amount')) : null;
+  if (!v) return '';
+  const max = Math.max(1, ...v), pts = v.map((y, i) => `${(i * 100) / 13},${28 - (y / max) * 24}`).join(' ');
+  return `<svg class="spark sp-${tileColor(k)}" viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`;
+}
+function todaysAppts() {
+  const l = APP.all('appts').filter((a) => a.date === today() && a.status !== 'Cancelled').sort((a, b) => String(a.time || '99').localeCompare(String(b.time || '99')));
+  return `<div class="card"><div class="ch"><h3>Today’s appointments</h3><a class="sm" href="#/appts">View all</a></div>${l.length ? `<div class="tdl">${l.slice(0, 7).map((a) => `<div class="tdl-i"><span class="tdl-t"><i class="dot ${APPT_TONE[a.status] || ''}"></i>${esc(a.time || '–')}</span><span><b>${esc(a.name)}</b><br><span class="muted sm">${esc([a.type, a.dept].filter(Boolean).join(' · '))}</span></span>${pill(a.status, APPT_TONE[a.status])}</div>`).join('')}</div>` : '<div class="empty">No appointments today.</div>'}</div>`;
+}
+function recentActivity() {
+  const cols = ['patients', 'appts', 'invoices', 'claims', 'cash', 'register', 'births', 'requests', 'repairs', 'theatres', 'moves'].filter((c) => APP.can(c));
+  const ev = cols.flatMap((c) => APP.all(c).filter((d) => d.edited_at || d.at).map((d) => ({ c, d, at: d.edited_at || d.at }))).sort((x, y) => String(y.at).localeCompare(String(x.at))).slice(0, 6);
+  const name = { patients: 'patient visit', appts: 'appointment', invoices: 'invoice', claims: 'claim', cash: 'cash book entry', register: 'patient', births: 'delivery', requests: 'stock request', repairs: 'repair', theatres: 'theatre case', moves: 'stock movement' };
+  const what = (x) => x.d.name || x.d.patient || x.d.payee || x.d.item_name || x.d.what || x.d.category || '';
+  return ev.length ? `<div class="act">${ev.map((x) => `<div class="act-i"><span class="ti ti-${tileColor(x.c === 'cash' ? 'cash' : x.c)}">${tileIcon(x.c === 'register' ? 'patients' : x.c)}</span><span><b>${x.d.edited_at && x.d.edited_at !== x.d.at ? 'Updated' : 'New'} ${name[x.c]}</b><br><span class="muted sm">${esc(String(what(x)).slice(0, 40))}${x.d.edited_by || x.d.by_name ? ' · ' + esc(x.d.edited_by || x.d.by_name) : ''}</span></span><span class="muted sm">${ago(x.at)}</span></div>`).join('')}</div>` : '<div class="empty">Nothing yet today.</div>';
+}
+function ago(s) { const m = Math.round((Date.now() - new Date(s)) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago'; }
 
 /* ---------------- search ---------------- */
 function searchPage(el) {
@@ -290,7 +329,7 @@ async function start() {
     me = cached; APP.online = false;
   }
   if (me.user.must_change) { app.innerHTML = '<div class="auth"><div class="card" id="pwc"></div></div>'; passwordForm($('#pwc'), true); return; }
-  APP.mfaOn = !!me.mfa_on;
+  APP.mfaOn = !!me.mfa_on; APP.sub = me.sub || null;
   if (me.must_mfa) { app.innerHTML = `<div class="auth"><div class="card"><h2>Set up 2-step login</h2><p>${esc(APP.brand.name)} requires administrators to use 2-step login. It takes about a minute.</p><div id="mfb"></div><p class="muted sm mt"><a href="#" id="mOut">Sign out</a></p></div></div>`; $('#mOut').onclick = async (e) => { e.preventDefault(); try { await api('logout', {}); } catch (x) {} location.reload(); }; mfaSetup($('#mfb')); return; }
   localStorage.setItem('cp_me_' + HCODE, JSON.stringify(me));
   if (me.hospital) { APP.brand = me.hospital; localStorage.setItem(bk, JSON.stringify(me.hospital)); }

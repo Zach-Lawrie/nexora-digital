@@ -23,6 +23,10 @@ const STOCKCOST = ['admin', 'store', 'accounts', 'kiosk'];
 const isKiosk = (d) => d && (d.cat === 'kiosk');
 const ownDept = (d, u) => d && u.dept && d.dept === u.dept;
 const ownEmp = (d, u) => d && u.emp && d.emp === u.emp;
+const INBOX = ['admin', 'nic', 'records'];
+// a message is visible to its sender and to whoever it is addressed to (a person, a role, a department, everyone, or the patients inbox)
+const msgFor = (d, u) => d && (d.by === u.id || d.to === 'all' || d.to === 'user:' + u.id || d.to === 'role:' + u.role || (u.dept && d.to === 'dept:' + u.dept) || ((d.to === 'patients' || String(d.to || '').startsWith('patient:')) && INBOX.includes(u.role)));
+const ownApproval = (d, u) => d && d.by === u.id;
 // r/w: roles allowed. scope: per-role rule a document must pass. strip: field -> roles allowed to see it.
 const COLS = {
   settings: { r: ALL, w: ['admin'] },
@@ -51,6 +55,12 @@ const COLS = {
   patients: { r: ['admin', 'nic', 'records', 'accounts', 'dept'], w: ['admin', 'nic', 'records', 'dept'], scope: { dept: ownDept }, wscope: { dept: ownDept } },
   births: { r: ['admin', 'nic', 'records', 'dept'], w: ['admin', 'nic', 'records', 'dept'] },
   licences: { r: ['admin', 'nic', 'store', 'accounts'], w: ['admin'], strip: { cost: MONEY } },
+  register: { r: ['admin', 'nic', 'records', 'accounts', 'dept'], w: ['admin', 'nic', 'records'] },
+  appts: { r: ['admin', 'nic', 'records', 'accounts', 'dept'], w: ['admin', 'nic', 'records', 'dept'], scope: { dept: ownDept }, wscope: { dept: ownDept } },
+  invoices: { r: ['admin', 'accounts', 'records'], w: ['admin', 'accounts', 'records'] },
+  rosters: { r: ALL, w: ['admin', 'nic'] },
+  messages: { r: ALL, w: ALL, scope: Object.fromEntries(ALL.map((r) => [r, msgFor])), wscope: Object.fromEntries(ALL.map((r) => [r, (d, u) => d && d.by === u.id])) },
+  approvals: { r: ['admin', 'accounts', 'nic', 'store', 'records'], w: ['admin', 'accounts', 'nic', 'store', 'records'], scope: { accounts: (d, u) => true, nic: ownApproval, store: ownApproval, records: ownApproval }, wscope: { accounts: (d, u) => ownApproval(d, u) && d.status === 'pending', nic: (d, u) => ownApproval(d, u) && d.status === 'pending', store: (d, u) => ownApproval(d, u) && d.status === 'pending', records: (d, u) => ownApproval(d, u) && d.status === 'pending' } },
 };
 const canR = (col, u, d) => { const c = COLS[col]; if (!c || !c.r.includes(u.role)) return false; const f = c.scope && c.scope[u.role]; return !f || !d || f(d, u); };
 const canW = (col, u, d) => { const c = COLS[col]; if (!c || !c.w.includes(u.role)) return false; const f = (c.wscope && c.wscope[u.role]) || (c.scope && c.scope[u.role]); return !f || f(d, u); };
@@ -121,6 +131,27 @@ async function startSession(env, u) {
 const mfaStore = (env, uid) => ({ get: () => getMeta(env, 'mfa:' + uid), set: (v) => setMeta(env, 'mfa:' + uid, v) });
 const mfaRequired = async (env, u) => u.role === 'admin' && (await getMeta(env, 'cfg:mfa_admin')) === 1;
 
+
+/* ---------- patient portal helpers ---------- */
+const fkey = (f) => String(f || '').trim().toLowerCase().slice(0, 40);
+async function regByFileNo(env, file) {
+  return env.DB.prepare("SELECT id, data FROM docs WHERE col='register' AND deleted=0 AND lower(trim(json_extract(data,'$.file_no')))=? LIMIT 1").bind(fkey(file)).first();
+}
+async function putDoc(env, col, id, data, byName) {
+  const seq = await nextSeq(env), t = now();
+  await env.DB.prepare('INSERT INTO docs(col,id,data,seq,deleted,updated_at,updated_by) VALUES(?,?,?,?,0,?,?) ON CONFLICT(col,id) DO UPDATE SET data=excluded.data, seq=excluded.seq, deleted=0, updated_at=excluded.updated_at, updated_by=excluded.updated_by')
+    .bind(col, id, JSON.stringify(data), seq, t, byName).run();
+}
+const pcookie = (t, age) => `cp_p=${t}; Path=/api/p; HttpOnly; Secure; SameSite=Strict; Max-Age=${age}`;
+async function patientOf(env, req) {
+  const m = /(?:^|;\s*)cp_p=([a-f0-9]{48})/.exec(req.headers.get('cookie') || ''); if (!m) return null;
+  const s = await getMeta(env, 'ps:' + m[1]); if (!s || s.exp < Date.now()) return null;
+  const pp = await getMeta(env, 'pp:' + s.file); if (!pp || pp.v !== s.v) return null;
+  const r = await regByFileNo(env, s.file); if (!r) return null;
+  return { token: m[1], file: s.file, reg: { id: r.id, ...JSON.parse(r.data) } };
+}
+const PUBLIC_REG = ['file_no', 'name', 'sex', 'dob', 'phone', 'phone2', 'email', 'area', 'address', 'nok', 'nok_phone', 'aid', 'member_no', 'allergies', 'blood', 'consent_whatsapp', 'consent_share'];
+
 async function body(req) { try { const t = await req.text(); if (t.length > 4e6) throw 0; return t ? JSON.parse(t) : {}; } catch (e) { return null; } }
 const clean = (s, n = 120) => String(s ?? '').trim().slice(0, n);
 async function makeUser(env, b, by) {
@@ -190,11 +221,99 @@ async function handle(req, env, H) {
     return startSession(env, u);
   }
 
+
+  /* ---- patient portal (patients sign in with file number + PIN given by the hospital) ---- */
+  if (p.startsWith('p/')) {
+    if (p === 'p/login' && m === 'POST') {
+      const b = await body(req); if (!b) return E('Bad request.');
+      const file = fkey(b.file_no), pp = await getMeta(env, 'pp:' + file);
+      if (env.LOG) env.LOG.username = 'patient:' + file;
+      if (pp && pp.fails >= 6 && Date.now() - pp.fail_t < 30 * 60e3) return E('Too many wrong PINs. Wait 30 minutes or ask the hospital for a new PIN.', 429);
+      if (!pp || !pp.on || (await hashPw(String(b.pin || '').trim(), pp.salt)) !== pp.hash) { if (pp) { pp.fails = (Date.now() - (pp.fail_t || 0) < 30 * 60e3 ? pp.fails || 0 : 0) + 1; pp.fail_t = Date.now(); await setMeta(env, 'pp:' + file, pp); } return E('File number or PIN is not right.', 401); }
+      pp.fails = 0; pp.last = now(); await setMeta(env, 'pp:' + file, pp);
+      await env.DB.prepare("DELETE FROM meta WHERE k LIKE 'ps:%' AND json_extract(v,'$.exp') < ?").bind(Date.now()).run();
+      const token = rid(24); await setMeta(env, 'ps:' + token, { file, v: pp.v, exp: Date.now() + 12 * 3600e3 });
+      return J({ ok: true }, 200, { 'set-cookie': pcookie(token, 12 * 3600) });
+    }
+    const P = await patientOf(env, req);
+    if (p === 'p/logout' && m === 'POST') { if (P) await delMeta(env, 'ps:' + P.token); return J({ ok: true }, 200, { 'set-cookie': pcookie('', 0) }); }
+    if (!P) return E('Please sign in.', 401);
+    const who = P.reg.name + ' (patient)', fileQ = (col) => env.DB.prepare(`SELECT id, data FROM docs WHERE col='${col}' AND deleted=0 AND lower(trim(json_extract(data,'$.file_no')))=?`).bind(P.file).all();
+    if (p === 'p/me' && m === 'GET') {
+      const appts = (await fileQ('appts')).results.map((r) => { const d = JSON.parse(r.data); return { id: r.id, date: d.date, time: d.time, type: d.type, dept: d.dept, clinician: d.clinician, status: d.status, reason: d.reason }; });
+      const invoices = (await fileQ('invoices')).results.map((r) => { const d = JSON.parse(r.data); return { id: r.id, no: d.no, date: d.date, total: d.total, paid: d.paid, status: d.status, payer: d.payer, lines: (d.lines || []).map((l) => ({ item: l.item, qty: l.qty, price: l.price })), discount: d.discount, payments: (d.payments || []).map((x) => ({ date: x.date, amount: x.amount, method: x.method })) }; }).filter((v) => v.status !== 'Cancelled');
+      const files = (await env.DB.prepare("SELECT id, name, mime, size, at, by_name FROM files WHERE col='register' AND doc_id=? AND complete=1 ORDER BY at DESC").bind(P.reg.id).all()).results;
+      const thread = 'patient:' + P.file, msgs = (await env.DB.prepare("SELECT data FROM docs WHERE col='messages' AND deleted=0 AND (json_extract(data,'$.to')=? OR json_extract(data,'$.by')=?)").bind(thread, thread).all()).results.map((r) => { const d = JSON.parse(r.data); return { at: d.at, subject: d.subject, body: d.body, mine: d.by === thread, from: d.by === thread ? 'You' : d.from_name || d.by_name || H.name }; });
+      const profile = Object.fromEntries(PUBLIC_REG.map((k) => [k, P.reg[k] ?? '']));
+      return J({ hospital: H, profile, appts, invoices, files, messages: msgs.sort((a, b) => String(a.at).localeCompare(String(b.at))), depts: ((await env.DB.prepare("SELECT data FROM docs WHERE col='settings' AND id='main'").first()) ? JSON.parse((await env.DB.prepare("SELECT data FROM docs WHERE col='settings' AND id='main'").first()).data).departments : null) || [] });
+    }
+    if (p === 'p/appt' && m === 'POST') {
+      const b = await body(req); if (!b || !/^\d{4}-\d{2}-\d{2}$/.test(String(b.date || ''))) return E('Choose a date.');
+      if (b.date < now().slice(0, 10)) return E('Choose a date from today onwards.');
+      const pending = (await fileQ('appts')).results.filter((r) => JSON.parse(r.data).status === 'Requested').length; if (pending >= 3) return E('You already have 3 requests waiting. The hospital will contact you.');
+      const id = 'ap' + rid(6);
+      await putDoc(env, 'appts', id, { id, date: b.date, time: clean(b.time, 5), type: clean(b.type, 40) || 'Consultation', dept: clean(b.dept, 60), reason: clean(b.reason, 300), status: 'Requested', source: 'portal', file_no: P.reg.file_no, name: P.reg.name, phone: P.reg.phone || '', by: 'patient:' + P.file, by_name: who, at: now() }, who);
+      return J({ ok: true });
+    }
+    if (p === 'p/appt/cancel' && m === 'POST') {
+      const b = await body(req), r = await env.DB.prepare("SELECT data FROM docs WHERE col='appts' AND id=? AND deleted=0").bind(clean(b && b.id, 30)).first(); if (!r) return E('Not found.', 404);
+      const d = JSON.parse(r.data); if (fkey(d.file_no) !== P.file || !['Requested', 'Booked', 'Confirmed'].includes(d.status)) return E('This appointment can’t be cancelled online. Please call the hospital.');
+      await putDoc(env, 'appts', d.id, { ...d, status: 'Cancelled', notes: [d.notes, 'Cancelled by the patient online'].filter(Boolean).join('. ') }, who); return J({ ok: true });
+    }
+    if (p === 'p/message' && m === 'POST') {
+      const b = await body(req); const text = clean(b && b.body, 2000); if (!text) return E('Write your message.');
+      const id = 'pm' + rid(6); await putDoc(env, 'messages', id, { id, to: 'patients', subject: clean(b.subject, 120) || 'Message from a patient', body: text, by: 'patient:' + P.file, by_name: who, from_name: P.reg.name, thread: 'patient:' + P.file, at: now() }, who);
+      return J({ ok: true });
+    }
+    if (p === 'p/profile' && m === 'POST') {
+      const b = await body(req); if (!b) return E('Bad request.');
+      const upd = {}; ['phone', 'phone2', 'email', 'area', 'address', 'nok', 'nok_phone'].forEach((k) => { if (k in b) upd[k] = clean(b[k], 120); }); ['consent_whatsapp', 'consent_share'].forEach((k) => { if (k in b) upd[k] = !!b[k]; });
+      const r = await env.DB.prepare("SELECT data FROM docs WHERE col='register' AND id=?").bind(P.reg.id).first(); const d = JSON.parse(r.data);
+      await putDoc(env, 'register', P.reg.id, { ...d, ...upd, edited_by: who, edited_at: now() }, who);
+      await audit(env, null, 'patient.profile', 'register', P.reg.id, P.reg.file_no + ' updated their details');
+      return J({ ok: true });
+    }
+    if (p === 'p/upload' && m === 'POST') {
+      const b = await body(req); if (!b || !b.data) return E('Choose a file.');
+      const mime = String(b.mime || ''); if (!/^(application\/pdf|image\/(jpeg|png|webp))$/.test(mime)) return E('Send a PDF or a photo (JPG or PNG).');
+      let bin; try { bin = Uint8Array.from(atob(String(b.data)), (c) => c.charCodeAt(0)); } catch (e) { return E('That file could not be read.'); }
+      if (bin.length > 3 * 1024 * 1024) return E('The file is too big. Up to 3 MB.');
+      const id = 'f' + rid(8), CH = 700 * 1024, n = Math.ceil(bin.length / CH);
+      for (let i = 0; i < n; i++) await env.DB.prepare('INSERT INTO file_chunks(file_id,n,data) VALUES(?,?,?)').bind(id, i, bin.slice(i * CH, (i + 1) * CH)).run();
+      await env.DB.prepare('INSERT INTO files(id,col,doc_id,name,mime,size,chunks,complete,by_name) VALUES(?,?,?,?,?,?,?,1,?)').bind(id, 'register', P.reg.id, clean(b.name, 120) || 'document', mime, bin.length, n, who).run();
+      await audit(env, null, 'patient.upload', 'register', P.reg.id, P.reg.file_no + ': ' + clean(b.name, 120));
+      return J({ ok: true });
+    }
+    let pf;
+    if ((pf = /^p\/file\/(f[a-f0-9]{16})$/.exec(p)) && m === 'GET') {
+      const fr = await env.DB.prepare("SELECT * FROM files WHERE id=? AND complete=1 AND col='register' AND doc_id=?").bind(pf[1], P.reg.id).first(); if (!fr) return E('File not found.', 404);
+      const rows = (await env.DB.prepare('SELECT data FROM file_chunks WHERE file_id=? ORDER BY n').bind(fr.id).all()).results;
+      const parts = rows.map((r) => new Uint8Array(r.data)); const out = new Uint8Array(parts.reduce((t, x) => t + x.length, 0)); let o = 0; parts.forEach((x) => { out.set(x, o); o += x.length; });
+      const safe = /^(application\/pdf|image\/(jpeg|png|webp|gif))$/.test(fr.mime);
+      return new Response(out, { headers: { 'content-type': safe ? fr.mime : 'application/octet-stream', 'content-disposition': `${safe ? 'inline' : 'attachment'}; filename="${fr.name.replace(/[^\w. ()-]/g, '_')}"`, 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox" } });
+    }
+    return E('Not found.', 404);
+  }
+
+  if (p.startsWith('v1/')) {
+    const key = (/^Bearer\s+(cpk_[a-f0-9]{8}_[a-f0-9]{40})$/.exec(req.headers.get('authorization') || '') || [])[1];
+    if (!key) return E('Send your key as: Authorization: Bearer cpk_…', 401);
+    const k = await getMeta(env, 'apikey:' + key.slice(4, 12)); if (!k || k.hash !== (await sha256(key))) return E('That key is not valid.', 401);
+    k.last_used = now(); k.uses = (k.uses || 0) + 1; await setMeta(env, 'apikey:' + key.slice(4, 12), k);
+    if (p === 'v1/records' && m === 'GET') {
+      const col = clean(url.searchParams.get('type'), 30); if (!k.cols.includes(col)) return E('This key may read: ' + k.cols.join(', '), 403);
+      const since = Math.max(0, Number(url.searchParams.get('since')) || 0), lim = Math.min(1000, Math.max(1, Number(url.searchParams.get('limit')) || 500));
+      const rows = (await env.DB.prepare('SELECT id, data, seq, deleted, updated_at FROM docs WHERE col=? AND seq>? ORDER BY seq LIMIT ?').bind(col, since, lim).all()).results;
+      return J({ type: col, records: rows.map((r) => ({ id: r.id, deleted: !!r.deleted, updated_at: r.updated_at, seq: r.seq, data: r.deleted ? null : JSON.parse(r.data) })), next: rows.length ? rows[rows.length - 1].seq : since, more: rows.length === lim });
+    }
+    if (p === 'v1/types' && m === 'GET') return J({ types: k.cols, hospital: H });
+    return E('Not found.', 404);
+  }
   const u = await currentUser(env, req);
   if (p === 'logout' && m === 'POST') { if (u) await env.DB.prepare('DELETE FROM sessions WHERE token=?').bind(u.token).run(); return J({ ok: true }, 200, { 'set-cookie': cookie('', 0) }); }
   if (!u) return E('Please sign in.', 401);
 
-  if (p === 'me' && m === 'GET') { const mf = await getMeta(env, 'mfa:' + u.id); return J({ hospital: H, mfa_on: !!(mf && mf.on), must_mfa: !(mf && mf.on) && (await mfaRequired(env, u)), user: pubUser(u), roles: ROLES, perms: PERMS, money: MONEY.includes(u.role), stockcost: STOCKCOST.includes(u.role), now: now() }); }
+  if (p === 'me' && m === 'GET') { const mf = await getMeta(env, 'mfa:' + u.id); return J({ hospital: H, sub: u.role === 'admin' ? env.SUB || null : null, mfa_on: !!(mf && mf.on), must_mfa: !(mf && mf.on) && (await mfaRequired(env, u)), user: pubUser(u), roles: ROLES, perms: PERMS, money: MONEY.includes(u.role), stockcost: STOCKCOST.includes(u.role), now: now() }); }
   if (p === 'password' && m === 'POST') {
     const b = await body(req); if (!b) return E('Bad request.');
     if ((await hashPw(String(b.old || ''), u.salt)) !== u.pass) return E('Your current password is wrong.', 403);
@@ -205,6 +324,35 @@ async function handle(req, env, H) {
     await audit(env, u, 'password.change'); return J({ ok: true });
   }
 
+
+  /* ---- give a patient portal access (a new PIN replaces the old one and signs them out) ---- */
+  if (p === 'portal/pin' && m === 'POST') {
+    if (!['admin', 'nic', 'records'].includes(u.role)) return E('Only administrators, nursing and records staff can do this.', 403);
+    const b = await body(req); const r = await regByFileNo(env, b && b.file_no); if (!r) return E('Save the patient in the register first.', 404);
+    const pin = String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000)), salt = rid(8);
+    await setMeta(env, 'pp:' + fkey(b.file_no), { on: true, hash: await hashPw(pin, salt), salt, v: rid(4), at: now(), by: u.name, fails: 0 });
+    await audit(env, u, 'portal.pin', 'register', r.id, fkey(b.file_no)); return J({ ok: true, pin });
+  }
+  if (p === 'portal/off' && m === 'POST') {
+    if (!['admin', 'nic', 'records'].includes(u.role)) return E('Not allowed.', 403);
+    const b = await body(req); await delMeta(env, 'pp:' + fkey(b && b.file_no)); await audit(env, u, 'portal.off', 'register', null, fkey(b && b.file_no)); return J({ ok: true });
+  }
+  /* ---- integration keys: read-only access for accounting software, labs and other systems ---- */
+  if (p === 'apikeys' && m === 'GET') {
+    if (u.role !== 'admin') return E('Administrator only.', 403);
+    const rows = (await env.DB.prepare("SELECT k, v FROM meta WHERE k LIKE 'apikey:%'").all()).results.map((r) => { const v = JSON.parse(r.v); return { id: r.k.slice(7), name: v.name, cols: v.cols, created: v.created, by: v.by, last_used: v.last_used || null, uses: v.uses || 0 }; });
+    return J({ keys: rows, cols: Object.keys(COLS).filter((c) => c !== 'settings') });
+  }
+  if (p === 'apikeys' && m === 'POST') {
+    if (u.role !== 'admin') return E('Administrator only.', 403);
+    const b = await body(req); if (!b) return E('Bad request.');
+    if (b.action === 'revoke') { await delMeta(env, 'apikey:' + clean(b.id, 20)); await audit(env, u, 'apikey.revoke', null, null, clean(b.id, 20)); return J({ ok: true }); }
+    const name = clean(b.name, 60); if (!name) return E('Name the key (for example: Accounting software).');
+    const cols = (Array.isArray(b.cols) ? b.cols : []).filter((c) => COLS[c] && c !== 'settings'); if (!cols.length) return E('Choose what this key may read.');
+    const id = rid(4), key = 'cpk_' + id + '_' + rid(20);
+    await setMeta(env, 'apikey:' + id, { name, cols, hash: await sha256(key), created: now(), by: u.name, uses: 0 });
+    await audit(env, u, 'apikey.create', null, null, name + ': ' + cols.join(', ')); return J({ ok: true, key });
+  }
   /* ---- 2-step login for this user ---- */
   if (p === 'mfa/start' && m === 'POST') {
     const cur = await getMeta(env, 'mfa:' + u.id); if (cur && cur.on) return E('2-step login is already on.');
@@ -420,6 +568,12 @@ async function ensureGlobal(DB) {
   await DB.prepare('CREATE TABLE IF NOT EXISTS cp_kv (k TEXT PRIMARY KEY, v TEXT)').run();
   await DB.prepare("CREATE TABLE IF NOT EXISTS cp_signins (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')), tenant TEXT, username TEXT, ok INTEGER, stage TEXT, reason TEXT, ip TEXT, country TEXT, ua TEXT)").run();
   await DB.prepare('CREATE INDEX IF NOT EXISTS cp_signins_at ON cp_signins(at)').run();
+  await DB.prepare('CREATE TABLE IF NOT EXISTS cp_plans (id TEXT PRIMARY KEY, name TEXT NOT NULL, price REAL NOT NULL, cycle TEXT NOT NULL, features TEXT, active INTEGER NOT NULL DEFAULT 1)').run();
+  await DB.prepare("INSERT OR IGNORE INTO cp_plans(id,name,price,cycle,features) VALUES('standard','Standard',0,'month','Edit this plan: set your price and what it includes')").run();
+  await DB.prepare('CREATE TABLE IF NOT EXISTS cp_subs (code TEXT PRIMARY KEY, plan_id TEXT, price REAL, cycle TEXT, start TEXT, renews_on TEXT, status TEXT, note TEXT)').run();
+  await DB.prepare('CREATE TABLE IF NOT EXISTS cp_invoices (id TEXT PRIMARY KEY, no TEXT, code TEXT, period_from TEXT, period_to TEXT, amount REAL, due TEXT, status TEXT, paid_at TEXT, method TEXT, ref TEXT, created_at TEXT)').run();
+  await DB.prepare('CREATE TABLE IF NOT EXISTS cp_metrics (hour TEXT NOT NULL, grp TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, ms INTEGER NOT NULL DEFAULT 0, errors INTEGER NOT NULL DEFAULT 0, slow INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (hour, grp))').run();
+  await DB.prepare("CREATE TABLE IF NOT EXISTS cp_errors (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')), path TEXT, status INTEGER, ms INTEGER, detail TEXT)").run();
   READY = true;
 }
 const kvGet = async (DB, k) => { const r = await DB.prepare('SELECT v FROM cp_kv WHERE k=?').bind(k).first(); try { return r ? JSON.parse(r.v) : null; } catch (e) { return null; } };
@@ -470,6 +624,112 @@ async function ownerHandle(req, env, p, m, url) {
   if (!signed) return E('Please sign in as the owner.', 401);
 
 
+
+  /* ---- analytics across hospitals (computed in the database, no record leaves it) ---- */
+  if (p === 'owner/analytics' && m === 'GET') {
+    const from = clean(url.searchParams.get('from'), 10) || new Date(Date.now() - 29 * 864e5).toISOString().slice(0, 10), to = clean(url.searchParams.get('to'), 10) || now().slice(0, 10);
+    const ts = (await DB.prepare('SELECT code, name, prefix, active FROM cp_tenants ORDER BY created_at').all()).results, out = [];
+    const D = "json_extract(data,'$.date')";
+    for (const t of ts) {
+      const d = scoped(DB, t.prefix), bind = (sql) => d.prepare(sql).bind(from, to);
+      const cash = (await bind(`SELECT ${D} day, json_extract(data,'$.kind') kind, json_extract(data,'$.category') cat, COALESCE(json_extract(data,'$.method'),'Cash') method, SUM(json_extract(data,'$.amount')) amt FROM docs WHERE col='cash' AND deleted=0 AND ${D} BETWEEN ?1 AND ?2 GROUP BY day, kind, cat, method`).all()).results;
+      const petty = (await bind(`SELECT ${D} day, SUM(json_extract(data,'$.amount')) amt FROM docs WHERE col='petty' AND deleted=0 AND ${D} BETWEEN ?1 AND ?2 GROUP BY day`).all()).results;
+      const pats = (await bind(`SELECT ${D} day, json_extract(data,'$.dept') dept, COUNT(*) n, SUM(json_extract(data,'$.case')='New') fresh, SUM(json_extract(data,'$.outcome')='Admitted') adm, SUM(json_extract(data,'$.outcome')='Died') died FROM docs WHERE col='patients' AND deleted=0 AND ${D} BETWEEN ?1 AND ?2 GROUP BY day, dept`).all()).results;
+      const births = await bind(`SELECT COUNT(*) n FROM docs WHERE col='births' AND deleted=0 AND ${D} BETWEEN ?1 AND ?2`).first();
+      const theatre = await bind(`SELECT COUNT(*) n FROM docs WHERE col='theatres' AND deleted=0 AND ${D} BETWEEN ?1 AND ?2`).first();
+      const claims = await bind(`SELECT COUNT(*) n, COALESCE(SUM(json_extract(data,'$.amount')),0) amt, COALESCE(SUM(json_extract(data,'$.paid_amount')),0) paid, SUM(json_extract(data,'$.error')=1 OR json_extract(data,'$.error')='true') errs FROM docs WHERE col='claims' AND deleted=0 AND ${D} BETWEEN ?1 AND ?2`).first();
+      const owing = await d.prepare(`SELECT COUNT(*) n, COALESCE(SUM(json_extract(data,'$.amount') - COALESCE(json_extract(data,'$.paid_amount'),0)),0) amt FROM docs WHERE col='claims' AND deleted=0 AND json_extract(data,'$.status') IN ('Submitted','Query','Part paid')`).first();
+      const inv = await d.prepare(`SELECT COUNT(*) n, COALESCE(SUM(json_extract(data,'$.total') - COALESCE(json_extract(data,'$.paid'),0)),0) amt FROM docs WHERE col='invoices' AND deleted=0 AND json_extract(data,'$.status') IN ('Unpaid','Part paid')`).first();
+      const appts = await bind(`SELECT COUNT(*) n, SUM(json_extract(data,'$.status')='Done') done, SUM(json_extract(data,'$.status')='No-show') noshow, SUM(json_extract(data,'$.status')='Cancelled') cancelled FROM docs WHERE col='appts' AND deleted=0 AND ${D} BETWEEN ?1 AND ?2`).first();
+      const staff = await d.prepare('SELECT COUNT(*) n FROM users WHERE active=1').first();
+      out.push({ code: t.code, name: t.name, active: !!t.active, cash, petty, pats, births: births.n, theatre: theatre.n, claims, owing, invoices: inv, appts, staff: staff.n });
+    }
+    return J({ from, to, hospitals: out });
+  }
+  if (p === 'owner/activity' && m === 'GET') {
+    const ts = (await DB.prepare('SELECT code, name, prefix FROM cp_tenants').all()).results; let all = [];
+    for (const t of ts) { const rows = (await scoped(DB, t.prefix).prepare('SELECT at, user_name, action, col, detail FROM audit ORDER BY id DESC LIMIT 40').all()).results; all = all.concat(rows.map((r) => ({ ...r, code: t.code, hospital: t.name }))); }
+    return J({ activity: all.sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 120) });
+  }
+  if (p === 'owner/staff' && m === 'GET') {
+    const ts = (await DB.prepare('SELECT code, name, prefix FROM cp_tenants').all()).results, out = [];
+    for (const t of ts) {
+      const d = scoped(DB, t.prefix);
+      const mf = new Set((await d.prepare("SELECT k, v FROM meta WHERE k LIKE 'mfa:%'").all()).results.filter((r) => { try { return JSON.parse(r.v).on; } catch (e) { return false; } }).map((r) => r.k.slice(4)));
+      (await d.prepare('SELECT id, name, username, role, dept, active, last_login, created_at FROM users ORDER BY name').all()).results.forEach((u) => out.push({ ...u, mfa: mf.has(u.id), code: t.code, hospital: t.name }));
+    }
+    return J({ staff: out });
+  }
+  if (p === 'owner/health' && m === 'GET') {
+    const since = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 13);
+    const metrics = (await DB.prepare('SELECT hour, grp, n, ms, errors, slow FROM cp_metrics WHERE hour >= ? ORDER BY hour').bind(since).all()).results;
+    const errs = (await DB.prepare('SELECT at, path, status, ms, detail FROM cp_errors ORDER BY id DESC LIMIT 50').all()).results;
+    let bk = null; if (env.BK) { try { bk = (await env.BK.prepare('SELECT at, ok, detail FROM bk_runs ORDER BY id DESC LIMIT 1').first()); } catch (e) {} }
+    return J({ metrics, errors: errs, backup: bk });
+  }
+
+
+  if (p === 'owner/insights' && m === 'GET') {
+    const ts = (await DB.prepare('SELECT code, name, prefix FROM cp_tenants WHERE active=1 ORDER BY created_at').all()).results, out = [], t = now().slice(0, 10), back = (k) => new Date(Date.now() - k * 864e5).toISOString().slice(0, 10);
+    for (const tn of ts) {
+      const d = scoped(DB, tn.prefix);
+      const pays = (await d.prepare("SELECT id, json_extract(data,'$.date') date, json_extract(data,'$.category') category, json_extract(data,'$.payee') payee, json_extract(data,'$.amount') amount, json_extract(data,'$.approved_by') approved_by, 'Cash book' src FROM docs WHERE col='cash' AND deleted=0 AND json_extract(data,'$.kind')='Expense' AND json_extract(data,'$.date') >= ? UNION ALL SELECT id, json_extract(data,'$.date'), json_extract(data,'$.category'), COALESCE(json_extract(data,'$.payee'), json_extract(data,'$.description')), json_extract(data,'$.amount'), json_extract(data,'$.approved_by'), 'Petty cash' FROM docs WHERE col='petty' AND deleted=0 AND json_extract(data,'$.date') >= ?").bind(back(120), back(120)).all()).results.filter((x) => !/^Bank deposit|Transfer to petty/.test(x.category || ''));
+      const flags = [], byCat = {};
+      pays.forEach((x) => (byCat[x.src + '|' + x.category] = byCat[x.src + '|' + x.category] || []).push(x));
+      Object.values(byCat).forEach((a) => { if (a.length < 5) return; const v = a.map((x) => +x.amount || 0), mu = v.reduce((q, y) => q + y, 0) / v.length, sd = Math.sqrt(v.reduce((q, y) => q + (y - mu) ** 2, 0) / v.length); a.forEach((x) => { if (sd > 0 && x.amount > mu + 3 * sd && x.amount > 2 * mu) flags.push({ ...x, why: `Much bigger than usual for ${x.category} (usually about $${mu.toFixed(2)})` }); }); });
+      pays.forEach((x, i) => pays.slice(i + 1).forEach((y) => { if (x.payee && y.payee && String(x.payee).toLowerCase() === String(y.payee).toLowerCase() && Math.abs((+x.amount || 0) - (+y.amount || 0)) < 0.01 && Math.abs(Date.parse(x.date) - Date.parse(y.date)) <= 3 * 864e5) flags.push({ ...y, why: `Same amount to ${y.payee} as on ${x.date}: possible double payment` }); }));
+      const daily = (await d.prepare("SELECT json_extract(data,'$.date') day, COUNT(*) n FROM docs WHERE col='patients' AND deleted=0 AND json_extract(data,'$.date') >= ? AND json_extract(data,'$.date') < ? GROUP BY day").bind(back(56), t).all()).results;
+      const wd = Array.from({ length: 7 }, () => 0); for (let k = 1; k <= 56; k++) { const dd = back(k), r = daily.find((x) => x.day === dd); wd[new Date(dd + 'T12:00:00Z').getUTCDay()] += r ? r.n : 0; }
+      const forecast = Array.from({ length: 14 }, (_, i) => { const dd = new Date(Date.now() + (i + 1) * 864e5).toISOString().slice(0, 10); return [dd, Math.round((wd[new Date(dd + 'T12:00:00Z').getUTCDay()] / 8) * 10) / 10]; });
+      out.push({ code: tn.code, name: tn.name, flags: flags.sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 30), forecast });
+    }
+    return J({ hospitals: out });
+  }
+  /* ---- subscriptions and invoices to hospitals ---- */
+  if (p === 'owner/billing' && m === 'GET') {
+    const plans = (await DB.prepare('SELECT * FROM cp_plans ORDER BY price').all()).results, subs = (await DB.prepare('SELECT * FROM cp_subs').all()).results;
+    const invoices = (await DB.prepare('SELECT * FROM cp_invoices ORDER BY created_at DESC LIMIT 500').all()).results, ts = (await DB.prepare('SELECT code, name, active FROM cp_tenants ORDER BY created_at').all()).results;
+    return J({ plans, subs, invoices, hospitals: ts, today: now().slice(0, 10), profile: (await kvGet(DB, 'billing_profile')) || { from: 'Nexora Digital', details: '' } });
+  }
+  if (p === 'owner/billing' && m === 'POST') {
+    const b = await body(req); if (!b) return E('Bad request.');
+    const money = (v) => Math.round(Number(v) * 100) / 100, date = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? v : null);
+    const addCycle = (d, cyc) => { const x = new Date(d + 'T00:00:00Z'); if (cyc === 'year') x.setUTCFullYear(x.getUTCFullYear() + 1); else x.setUTCMonth(x.getUTCMonth() + 1); return x.toISOString().slice(0, 10); };
+    if (b.action === 'plan_save') {
+      const name = clean(b.name, 60); if (!name) return E('Enter the plan name.'); const price = money(b.price); if (!(price >= 0)) return E('Enter the price.');
+      const id = clean(b.id, 30) || 'pl' + rid(4), cyc = b.cycle === 'year' ? 'year' : 'month';
+      await DB.prepare('INSERT INTO cp_plans(id,name,price,cycle,features,active) VALUES(?,?,?,?,?,1) ON CONFLICT(id) DO UPDATE SET name=excluded.name, price=excluded.price, cycle=excluded.cycle, features=excluded.features, active=1').bind(id, name, price, cyc, clean(b.features, 400)).run();
+      return J({ ok: true, id });
+    }
+    if (b.action === 'profile_save') { await kvSet(DB, 'billing_profile', { from: clean(b.from, 120) || 'Nexora Digital', details: clean(b.details, 800) }); return J({ ok: true }); }
+    if (b.action === 'plan_off') { await DB.prepare('UPDATE cp_plans SET active=0 WHERE id=?').bind(clean(b.id, 30)).run(); return J({ ok: true }); }
+    if (b.action === 'sub_save') {
+      const t = await DB.prepare('SELECT code FROM cp_tenants WHERE code=?').bind(clean(b.code, 24)).first(); if (!t) return E('No such hospital.', 404);
+      const pl = await DB.prepare('SELECT * FROM cp_plans WHERE id=?').bind(clean(b.plan_id, 30)).first(); if (!pl) return E('Choose a plan.');
+      const start = date(b.start) || now().slice(0, 10), price = b.price === '' || b.price == null ? pl.price : money(b.price);
+      const status = ['trial', 'active', 'cancelled'].includes(b.status) ? b.status : 'active', renews = date(b.renews_on) || addCycle(start, pl.cycle);
+      await DB.prepare('INSERT INTO cp_subs(code,plan_id,price,cycle,start,renews_on,status,note) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(code) DO UPDATE SET plan_id=excluded.plan_id, price=excluded.price, cycle=excluded.cycle, start=excluded.start, renews_on=excluded.renews_on, status=excluded.status, note=excluded.note')
+        .bind(t.code, pl.id, price, pl.cycle, start, renews, status, clean(b.note, 200)).run();
+      return J({ ok: true });
+    }
+    if (b.action === 'invoice_new') {
+      const sub = await DB.prepare('SELECT * FROM cp_subs WHERE code=?').bind(clean(b.code, 24)).first(); if (!sub) return E('Set up this hospital’s subscription first.');
+      const from = date(b.from) || sub.renews_on, to2 = addCycle(from, sub.cycle);
+      if (await DB.prepare("SELECT 1 FROM cp_invoices WHERE code=? AND period_from=? AND status<>'void'").bind(sub.code, from).first()) return E('There is already an invoice for that period.');
+      const yr = now().slice(0, 4), n = ((await DB.prepare('SELECT COUNT(*) n FROM cp_invoices WHERE no LIKE ?').bind('INV-' + yr + '-%').first()).n || 0) + 1, no = `INV-${yr}-${String(n).padStart(4, '0')}`;
+      const due = date(b.due) || from;
+      await DB.prepare("INSERT INTO cp_invoices(id,no,code,period_from,period_to,amount,due,status,created_at) VALUES(?,?,?,?,?,?,?,'unpaid',?)").bind('iv' + rid(5), no, sub.code, from, to2, b.amount != null && b.amount !== '' ? money(b.amount) : sub.price, due, now()).run();
+      return J({ ok: true, no });
+    }
+    if (b.action === 'invoice_paid' || b.action === 'invoice_void') {
+      const iv = await DB.prepare('SELECT * FROM cp_invoices WHERE id=?').bind(clean(b.id, 30)).first(); if (!iv) return E('No such invoice.', 404);
+      if (b.action === 'invoice_void') { await DB.prepare("UPDATE cp_invoices SET status='void' WHERE id=?").bind(iv.id).run(); return J({ ok: true }); }
+      await DB.prepare("UPDATE cp_invoices SET status='paid', paid_at=?, method=?, ref=? WHERE id=?").bind(date(b.paid_at) || now().slice(0, 10), clean(b.method, 30), clean(b.ref, 60), iv.id).run();
+      await DB.prepare("UPDATE cp_subs SET renews_on=CASE WHEN renews_on < ? THEN ? ELSE renews_on END, status=CASE WHEN status='trial' THEN 'active' ELSE status END WHERE code=?").bind(iv.period_to, iv.period_to, iv.code).run();
+      return J({ ok: true });
+    }
+    return E('Unknown action.');
+  }
   /* ---- owner 2-step login ---- */
   if (p === 'owner/mfa/start' && m === 'POST') {
     const cur = await kvGet(DB, 'owner_mfa'); if (cur && cur.on) return E('2-step login is already on.');
@@ -631,13 +891,24 @@ async function route(req, env) {
   if (!t) return E('No hospital with that code. Check the link you were given.', 404);
   if (!t.active) return E('This hospital’s CarePoint account is paused. Please contact Nexora Digital.', 423);
   const LOG = {};
-  const r = await handle(req, { ...env, DB: scoped(env.DB, t.prefix), SETUP_CODE: t.prefix ? '' : env.SETUP_CODE, LOG }, brandOf(t));
-  if ((p === 'login' || p === 'login/mfa') && m === 'POST') await logSignin(env.DB, req, t.code, LOG, r, p);
+  let SUB = null;
+  if (p === 'me') { try { const sb = await env.DB.prepare('SELECT s.status, s.renews_on, p.name plan FROM cp_subs s LEFT JOIN cp_plans p ON p.id=s.plan_id WHERE s.code=?').bind(t.code).first(); const iv = await env.DB.prepare("SELECT no, amount, due FROM cp_invoices WHERE code=? AND status='unpaid' ORDER BY due LIMIT 1").bind(t.code).first(); if (sb) SUB = { ...sb, invoice: iv || null }; } catch (e) {} }
+  const r = await handle(req, { ...env, DB: scoped(env.DB, t.prefix), SETUP_CODE: t.prefix ? '' : env.SETUP_CODE, LOG, SUB }, brandOf(t));
+  if ((p === 'login' || p === 'login/mfa' || p === 'p/login') && m === 'POST') await logSignin(env.DB, req, t.code, LOG, r, p === 'p/login' ? 'patient portal' : p);
   if (p === 'login' && r.ok) { const r2 = new Response(r.body, r); r2.headers.append('set-cookie', `cp_h=${t.code}; Path=/; Secure; SameSite=Lax; Max-Age=${30 * 86400}`); return r2; }
   return r;
 }
 
-export async function onRequest({ request, env }) {
-  try { return await route(request, env); }
-  catch (e) { console.error(e); return E('Something went wrong on the server. Try again.', 500); }
+export async function onRequest(ctx) {
+  const { request, env } = ctx, t0 = Date.now(); let res, err = '';
+  try { res = await route(request, env); }
+  catch (e) { console.error(e); err = String(e && e.message || e).slice(0, 300); res = E('Something went wrong on the server. Try again.', 500); }
+  try {
+    const ms = Date.now() - t0, path = new URL(request.url).pathname.replace(/^\/api\/?/, ''), grp = path.startsWith('owner/') ? 'owner' : path.split('/')[0] || 'root';
+    const hour = new Date().toISOString().slice(0, 13), bad = res.status >= 500 ? 1 : 0, slow = ms > 1500 ? 1 : 0;
+    const w = env.DB.prepare('INSERT INTO cp_metrics(hour,grp,n,ms,errors,slow) VALUES(?,?,1,?,?,?) ON CONFLICT(hour,grp) DO UPDATE SET n=n+1, ms=ms+excluded.ms, errors=errors+excluded.errors, slow=slow+excluded.slow').bind(hour, grp, ms, bad, slow).run()
+      .then(() => (bad || slow ? env.DB.prepare('INSERT INTO cp_errors(path,status,ms,detail) VALUES(?,?,?,?)').bind(path.slice(0, 80), res.status, ms, err || (slow ? 'slow' : '')).run() : null)).catch(() => {});
+    if (ctx.waitUntil) ctx.waitUntil(w);
+  } catch (e) {}
+  return res;
 }
