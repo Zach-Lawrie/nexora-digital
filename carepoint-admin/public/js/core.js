@@ -179,6 +179,27 @@ const nameOf = (col, id) => { const d = APP.get(col, id); return d ? d.name || d
 /* ---------------- form engine ----------------
  field: {k, label, type: text|number|money|date|time|select|textarea|check|multi|item|lines|rows|datalist, opts, req, half, help, show:(d)=>bool, cats, sub:[...], min, step} */
 function optList(o) { const a = typeof o === 'function' ? o() : o || []; return a.map((x) => (Array.isArray(x) ? x : [x, x])); }
+/* payment methods: USD cash, Swipe Nostro (USD), Swipe ZiG, EcoCash USD, EcoCash ZiG, bank transfer. ZiG payments keep the ZiG amount and rate; the book records the US$ value. */
+const PAY_M = [['Cash', 'Cash (USD)'], ['Swipe USD', 'Swipe Nostro (USD)'], ['Swipe ZiG', 'Swipe (ZiG)'], ['EcoCash', 'EcoCash (USD)'], ['EcoCash ZiG', 'EcoCash (ZiG)'], ['Bank', 'Bank transfer']];
+const PAY_NAMES = { Swipe: 'Swipe (currency not set)', 'Medical aid': 'Medical aid' };
+PAY_M.forEach(([k, t]) => { PAY_NAMES[k] = t; });
+const isZig = (m) => /ZiG$/.test(m || '');
+const isSwipe = (m) => /^Swipe/.test(m || '');
+const r2 = (n) => Math.round((+n || 0) * 100) / 100;
+const fzig = (n) => 'ZiG ' + fnum(n, 2);
+function lastZigRate() { const c = APP.all('cash').filter((x) => isZig(x.method) && num(x.rate) > 0).sort((a, b) => String(b.date).localeCompare(String(a.date)))[0]; return c ? num(c.rate) : num(APP.settings().zig_rate) || ''; }
+// method name, with the ZiG amount and rate for ZiG swipes
+function methodLabel(m, d) { const t = PAY_NAMES[m || 'Cash'] || m || 'Cash'; return isZig(m) && d && num(d.zig) ? `${t} ${fzig(d.zig)} @ ${fnum(d.rate, 2)}` : t; }
+// form fields asked instead of "Amount" when the money came in as a ZiG swipe
+const zigFields = (show) => [
+  { k: 'zig', label: 'Amount (ZiG)', type: 'money', req: true, half: true, show: show || ((d) => isZig(d.method)) },
+  { k: 'rate', label: 'Rate (ZiG per US$1)', type: 'number', req: true, half: true, def: lastZigRate, show: show || ((d) => isZig(d.method)), help: 'The book records the US$ value: ZiG amount ÷ rate.' },
+];
+function zigPrep(d) {
+  if (isZig(d.method)) { if (!(num(d.rate) > 0)) throw new Error('Enter the ZiG rate.'); d.zig = r2(d.zig); d.rate = num(d.rate); d.amount = r2(num(d.zig) / num(d.rate)); }
+  else { delete d.zig; delete d.rate; }
+  return d;
+}
 function itemOpts(cats) { return APP.all('items').filter((i) => !cats || cats.includes(i.cat)).sort((a, b) => a.name.localeCompare(b.name)).map((i) => [i.id, i.name + (i.unit ? ' (' + i.unit + ')' : '')]); }
 function fieldHtml(f, v, prefix) {
   const n = (prefix || '') + f.k, id = 'f_' + n.replace(/\W/g, '_');
@@ -187,7 +208,7 @@ function fieldHtml(f, v, prefix) {
   let inp;
   switch (f.type) {
     case 'textarea': inp = `<textarea id="${id}" name="${n}" rows="${f.rows || 3}" ${req}>${esc(v)}</textarea>`; break;
-    case 'select': inp = `<select id="${id}" name="${n}" ${req}>${f.blank !== false ? `<option value="">${esc(f.placeholder || 'Choose…')}</option>` : ''}${optList(f.opts).map(([k, t]) => `<option value="${esc(k)}" ${String(k) === String(v ?? f.def ?? '') ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`; break;
+    case 'select': inp = `<select id="${id}" name="${n}" ${req}>${f.blank !== false ? `<option value="">${esc(f.placeholder || 'Choose…')}</option>` : ''}${((o) => (v != null && v !== '' && !o.some(([k]) => String(k) === String(v)) ? [...o, [v, PAY_NAMES[v] || v]] : o))(optList(f.opts)).map(([k, t]) => `<option value="${esc(k)}" ${String(k) === String(v ?? f.def ?? '') ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`; break;
     case 'item': inp = `<select id="${id}" name="${n}" ${req}><option value="">Choose item…</option>${itemOpts(f.cats).map(([k, t]) => `<option value="${esc(k)}" ${k === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`; break;
     case 'datalist': inp = `<input id="${id}" name="${n}" value="${esc(v)}" list="${id}_l" ${req} autocomplete="off"><datalist id="${id}_l">${optList(f.opts).map(([k]) => `<option value="${esc(k)}">`).join('')}</datalist>`; break;
     case 'check': return `<label class="check ${f.half ? 'half' : ''}"><input type="checkbox" name="${n}" ${v ? 'checked' : ''}> ${esc(f.label)}</label>`;

@@ -91,7 +91,7 @@ const THEATRE = {
     { k: 'paid', label: 'Paid by patient at admission', type: 'money', half: true, hide: !payOK() },
     { k: 'claimed', label: 'Claimed from medical aid', type: 'money', half: true, show: (d) => d.pay === 'Medical aid', hide: !payOK() },
     { k: 'aid_paid', label: 'Actually paid by medical aid', type: 'money', half: true, show: (d) => d.pay === 'Medical aid', hide: !payOK() },
-    { k: 'payments', label: 'Daily payments by patient', type: 'rows', one: 'payment', start: 0, hide: !payOK(), sub: [{ k: 'date', label: 'Date', type: 'date', def: today() }, { k: 'amount', label: 'Amount', type: 'money' }, { k: 'method', label: 'Method', type: 'select', opts: ['Cash', 'Bank', 'EcoCash', 'Swipe'], def: 'Cash' }, { k: 'receipt', label: 'Receipt no.' }] },
+    { k: 'payments', label: 'Daily payments by patient', type: 'rows', one: 'payment', start: 0, hide: !payOK(), sub: [{ k: 'date', label: 'Date', type: 'date', def: today() }, { k: 'amount', label: 'Amount (US$ value)', type: 'money' }, { k: 'method', label: 'Method', type: 'select', opts: PAY_M, def: 'Cash' }, { k: 'receipt', label: 'Receipt no.' }] },
     { k: 'notes', label: 'Notes', type: 'textarea', rows: 2 },
   ],
   cols: () => [
@@ -165,15 +165,16 @@ function cashChecks(rows) {
 const CASH = {
   key: 'cash', col: 'cash', title: 'Cash book', one: 'entry', dateKey: 'date', range: 'today', ph: 'Search description, receipt',
   search: ['description', 'ref', 'category', 'payee'],
-  filters: [{ k: 'kind', label: 'Income & expenses', opts: ['Income', 'Expense'] }, { k: 'method', label: 'All methods', opts: ['Cash', 'Bank', 'EcoCash', 'Swipe'] }],
+  filters: [{ k: 'kind', label: 'Income & expenses', opts: ['Income', 'Expense'] }, { k: 'method', label: 'All methods', opts: PAY_M }],
+  prep: (d) => zigPrep(d),
   fields: [
     { k: 'date', label: 'Date', type: 'date', def: today(), req: true, half: true }, { k: 'kind', label: 'Income or expense', type: 'select', opts: ['Income', 'Expense'], def: 'Income', req: true, half: true },
-    { k: 'category', label: 'Category', type: 'datalist', opts: [...INC, ...EXP], req: true, half: true }, { k: 'amount', label: 'Amount', type: 'money', req: true, half: true },
-    { k: 'method', label: 'Method', type: 'select', opts: ['Cash', 'Bank', 'EcoCash', 'Swipe'], def: 'Cash', half: true }, { k: 'ref', label: 'Receipt / voucher no.', half: true },
+    { k: 'category', label: 'Category', type: 'datalist', opts: [...INC, ...EXP], req: true, half: true }, { k: 'method', label: 'Method', type: 'select', opts: PAY_M, def: 'Cash', half: true },
+    { k: 'amount', label: 'Amount (US$)', type: 'money', req: true, half: true, show: (d) => !isZig(d.method) }, ...zigFields(), { k: 'ref', label: 'Receipt / voucher no.', half: true },
     { k: 'payee', label: 'Received from / paid to', half: true }, { k: 'approved_by', label: 'Approved by', half: true, show: (d) => d.kind === 'Expense' },
     { k: 'description', label: 'Description', type: 'textarea', rows: 2 },
   ],
-  cols: [{ h: 'Date', f: (c) => fdate(c.date), x: (c) => c.date }, { h: 'Receipt', k: 'ref' }, { h: 'Category', f: (c) => esc(c.category) + `<br><span class="muted sm">${esc(c.payee || '')}</span>`, x: (c) => c.category }, { h: 'Description', k: 'description', cls: 'hide-m' }, { h: 'Method', k: 'method' }, { h: 'Income', num: true, f: (c) => (c.kind === 'Income' ? money(c.amount) : ''), x: (c) => (c.kind === 'Income' ? num(c.amount) : '') }, { h: 'Expense', num: true, f: (c) => (c.kind === 'Expense' ? money(c.amount) : ''), x: (c) => (c.kind === 'Expense' ? num(c.amount) : '') }],
+  cols: [{ h: 'Date', f: (c) => fdate(c.date), x: (c) => c.date }, { h: 'Receipt', k: 'ref' }, { h: 'Category', f: (c) => esc(c.category) + `<br><span class="muted sm">${esc(c.payee || '')}</span>`, x: (c) => c.category }, { h: 'Description', k: 'description', cls: 'hide-m' }, { h: 'Method', f: (c) => esc(methodLabel(c.method, c)), x: (c) => methodLabel(c.method) }, { h: 'Income', num: true, f: (c) => (c.kind === 'Income' ? money(c.amount) : ''), x: (c) => (c.kind === 'Income' ? num(c.amount) : '') }, { h: 'Expense', num: true, f: (c) => (c.kind === 'Expense' ? money(c.amount) : ''), x: (c) => (c.kind === 'Expense' ? num(c.amount) : '') }],
   foot: (rows) => ['Total', '', '', '', '', money(sum(rows.filter((c) => c.kind === 'Income'), 'amount')), money(sum(rows.filter((c) => c.kind === 'Expense'), 'amount'))],
   top: (rows, st) => {
     const inc = sum(rows.filter((c) => c.kind === 'Income'), 'amount'), exp = sum(rows.filter((c) => c.kind === 'Expense'), 'amount'), chk = cashChecks(rows);

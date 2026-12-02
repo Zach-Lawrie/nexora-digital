@@ -6,7 +6,7 @@ const VISIT_TYPES = ['Consultation', 'Review', 'Antenatal', 'Procedure', 'Scan /
 const APPT_STATUS = ['Requested', 'Booked', 'Confirmed', 'Arrived', 'Done', 'No-show', 'Cancelled'];
 const APPT_TONE = { Requested: 'warn', Booked: 'info', Confirmed: 'info', Arrived: 'ok', Done: 'ok', 'No-show': 'bad', Cancelled: '' };
 const SHIFTS = ['', 'Day', 'Night', 'Off', 'Leave', 'On call'];
-const PAY_METHODS = ['Cash', 'Swipe', 'EcoCash', 'Bank', 'Medical aid'];
+const PAY_METHODS = [...PAY_M, ['Medical aid', 'Medical aid']];
 const uid6 = () => Date.now().toString(36).slice(-5) + Math.random().toString(36).slice(2, 5);
 function waLink(phone, text) { let p = String(phone || '').replace(/[^\d+]/g, ''); if (p.startsWith('00')) p = p.slice(2); if (p.startsWith('0')) p = '263' + p.slice(1); p = p.replace(/^\+/, ''); return 'https://wa.me/' + p + '?text=' + encodeURIComponent(text); }
 const regByFile = (f) => APP.all('register').find((r) => String(r.file_no || '').trim().toLowerCase() === String(f || '').trim().toLowerCase());
@@ -168,7 +168,7 @@ function invoiceHtml(v) {
   return `<div class="inv"><div class="row" style="justify-content:space-between;align-items:flex-start"><div><h2 style="margin:0">${esc(hosp())}</h2><div class="muted">Invoice ${esc(v.no)}</div></div><div style="text-align:right">${fdate(v.date)}<br>${pill(v.status, v.status === 'Paid' ? 'ok' : 'warn')}</div></div>
     <p><b>${esc(v.name)}</b> · File ${esc(v.file_no || '–')}<br><span class="muted">${esc(v.payer)}${v.member_no ? ' · member ' + esc(v.member_no) : ''}</span></p>
     ${table([{ h: 'Item / service', k: 'item' }, { h: 'Qty', num: true, f: (l) => fnum(l.qty || 1) }, { h: 'Price', num: true, f: (l) => money(l.price) }, { h: 'Amount', num: true, f: (l) => money(num(l.qty || 1) * num(l.price)) }], v.lines || [])}
-    <table class="tot"><tr><td>Subtotal</td><td class="n">${money(v.subtotal)}</td></tr>${num(v.discount) ? `<tr><td>Discount</td><td class="n">−${money(v.discount)}</td></tr>` : ''}<tr><td><b>Total</b></td><td class="n"><b>${money(v.total)}</b></td></tr>${(v.payments || []).map((p) => `<tr><td class="muted">Paid ${fdate(p.date)} · ${esc(p.method)}${p.ref ? ' · ' + esc(p.ref) : ''}</td><td class="n">−${money(p.amount)}</td></tr>`).join('')}<tr><td><b>Balance</b></td><td class="n"><b>${money(Math.max(0, num(v.total) - num(v.paid)))}</b></td></tr></table></div>`;
+    <table class="tot"><tr><td>Subtotal</td><td class="n">${money(v.subtotal)}</td></tr>${num(v.discount) ? `<tr><td>Discount</td><td class="n">−${money(v.discount)}</td></tr>` : ''}<tr><td><b>Total</b></td><td class="n"><b>${money(v.total)}</b></td></tr>${(v.payments || []).map((p) => `<tr><td class="muted">Paid ${fdate(p.date)} · ${esc(methodLabel(p.method, p))}${p.ref ? ' · ' + esc(p.ref) : ''}</td><td class="n">−${money(p.amount)}</td></tr>`).join('')}<tr><td><b>Balance</b></td><td class="n"><b>${money(Math.max(0, num(v.total) - num(v.paid)))}</b></td></tr></table></div>`;
 }
 function invoiceView(v) {
   v = APP.get('invoices', v.id) || v; const w = APP.can('invoices', true), bal = Math.max(0, num(v.total) - num(v.paid));
@@ -178,12 +178,13 @@ function invoiceView(v) {
     if (k === 'print') printArea('Invoice ' + v.no, invoiceHtml(v));
     if (k === 'edit') editDoc(INVOICES, v);
     if (k === 'cancel') confirmBox('Cancel this invoice? It stays on record, marked cancelled.', 'Cancel invoice', () => { APP.save('invoices', { ...v, status: 'Cancelled' }); closeSheet(); });
-    if (k === 'pay') formSheet('Record payment · ' + v.no, [{ k: 'date', label: 'Date', type: 'date', def: today(), half: true }, { k: 'amount', label: 'Amount', type: 'money', def: bal, req: true, half: true }, { k: 'method', label: 'Paid by', type: 'select', opts: PAY_METHODS, half: true }, { k: 'ref', label: 'Receipt / reference', half: true }], {}, (p) => {
+    if (k === 'pay') formSheet('Record payment · ' + v.no, [{ k: 'date', label: 'Date', type: 'date', def: today(), half: true }, { k: 'method', label: 'Paid by', type: 'select', opts: PAY_METHODS, def: 'Cash', half: true }, { k: 'amount', label: 'Amount (US$)', type: 'money', def: bal, req: true, half: true, show: (d) => !isZig(d.method) }, ...zigFields(), { k: 'ref', label: 'Receipt / reference', half: true }], {}, (p) => {
+      zigPrep(p);
       if (num(p.amount) <= 0) throw new Error('Enter the amount.');
       const pays = [...(v.payments || []), { ...p, amount: num(p.amount), by: APP.me.name }];
       const nv = APP.save('invoices', INVOICES.prep({ ...v, payments: pays }));
       // automation: money received at the desk goes straight into the cash book as a receipt
-      if (p.method !== 'Medical aid' && APP.can('cash', true)) APP.save('cash', { date: p.date, kind: 'Income', category: 'Patient invoice', method: p.method === 'Bank' ? 'Bank' : p.method, amount: num(p.amount), ref: p.ref || v.no, payee: v.name, description: 'Payment on ' + v.no });
+      if (p.method !== 'Medical aid' && APP.can('cash', true)) APP.save('cash', { date: p.date, kind: 'Income', category: 'Patient invoice', method: p.method, amount: num(p.amount), ...(isZig(p.method) ? { zig: p.zig, rate: p.rate } : {}), ref: p.ref || v.no, payee: v.name, description: 'Payment on ' + v.no });
       toast(nv.status === 'Paid' ? 'Paid in full' : 'Payment recorded'); closeSheet(); setTimeout(() => invoiceView(nv), 50);
     });
   });

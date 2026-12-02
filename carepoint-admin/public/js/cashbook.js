@@ -1,5 +1,5 @@
 /* CarePoint Admin: two-sided cash book and petty cash book.
-   Money in: day and night shift sales (cash and swipe / EcoCash), theatre, medical aid payments.
+   Money in: day and night shift sales (USD cash, Swipe Nostro, Swipe ZiG, EcoCash USD, EcoCash ZiG), theatre, medical aid payments.
    Money out: big payments to suppliers and theatre staff, banking of day and night sales, transfers to petty cash.
    Cash on hand counts cash-method entries only; swipe, EcoCash and bank transfers go straight through the bank. */
 'use strict';
@@ -9,7 +9,7 @@ const PETTY_T = 'Transfer to petty cash';
 const PROS = ['Theatre nurse', 'Anaesthetist', 'Surgeon'];
 const PAY_TYPES = ['Drugs & sundries order', 'Stationery order', 'Starlink / internet', 'Bulk fuel', "Patients' groceries (bulk)", 'Staff groceries (bulk)', 'Equipment & repairs (e.g. autoclave)', 'Theatre nurse', 'Anaesthetist', 'Surgeon', 'Utilities (ZESA, water)', 'Salaries / wages', 'Rent', 'Bank charges', 'Other payment'];
 const REC_TYPES = ['Day shift sales', 'Night shift sales', 'Theatre', 'Medical aid payment', 'Kiosk', 'Other receipt'];
-const METHODS = [['Cash', 'Cash'], ['Bank', 'Bank transfer'], ['EcoCash', 'EcoCash'], ['Swipe', 'Swipe / card']];
+const METHODS = PAY_M;
 const BANKS = ['CBZ', 'Stanbic', 'FBC', 'Steward Bank', 'NMB', 'ZB Bank', 'CABS', 'Ecobank', 'First Capital', 'BancABC'];
 const PETTY_CATS = ['Transport / kombi fares', 'Refreshments', 'Cleaning materials', 'Small repairs', 'Stationery (small)', 'Airtime / data', 'Postage & courier', 'Staff welfare', 'Other'];
 const isCashM = (c) => (c.method || 'Cash') === 'Cash';
@@ -18,7 +18,7 @@ const isDeposit = (c) => c.category === DEPOSIT.Day || c.category === DEPOSIT.Ni
 const shiftOf = (c) => (c.category === SALES.Night || c.category === DEPOSIT.Night ? 'Night' : 'Day');
 const payees = () => [...new Set([...APP.all('suppliers').map((s) => s.name), ...APP.all('cash').filter((c) => c.kind === 'Expense' && !isDeposit(c) && c.category !== PETTY_T).map((c) => c.payee)].filter(Boolean))].sort();
 const cashOnHand = (upto) => sum(APP.all('cash').filter((c) => isCashM(c) && (!upto || c.date <= upto)), (c) => (c.kind === 'Income' ? 1 : -1) * num(c.amount));
-const methodName = (m) => (METHODS.find((x) => x[0] === (m || 'Cash')) || [m, m])[1];
+const methodName = (m, d) => methodLabel(m, d);
 const attachDocs = { label: 'Attach invoice, receipt or slip (photo or PDF)', heading: 'Invoices, receipts and slips', button: 'Attach a photo or PDF', help: 'Keeps the paper proof with the entry.' };
 const filesCard = () => '<div class="card mt" data-files></div>';
 
@@ -35,40 +35,50 @@ function unbankedList() {
 }
 
 /* ---------- forms ---------- */
+// the five ways shift sales come in; ZiG ones are entered in ZiG and recorded at their US$ value
+const SALE_M = [['Cash', 'cash', 'cash (USD)'], ['Swipe USD', 'swipe_usd', 'Swipe Nostro (USD)'], ['Swipe ZiG', 'swipe_zig', 'Swipe ZiG (ZiG)'], ['EcoCash', 'eco', 'EcoCash USD'], ['EcoCash ZiG', 'eco_zig', 'EcoCash ZiG (ZiG)']];
 function salesForm(date) {
   const d0 = date || today();
   const cur = (s, m) => APP.all('cash').find((c) => c.date === d0 && c.category === SALES[s] && (c.method || 'Cash') === m);
-  const v = (s, m) => (cur(s, m) ? num(cur(s, m).amount) : '');
-  const any = cur('Day', 'Cash') || cur('Night', 'Cash') || cur('Day', 'Swipe') || cur('Night', 'Swipe');
+  // swipes saved before the currencies were split were in US$, so they count as Swipe Nostro
+  const v = (s, m) => { if (isZig(m)) return cur(s, m) ? num(cur(s, m).zig) : ''; const a = cur(s, m), l = m === 'Swipe USD' ? cur(s, 'Swipe') : null; return a || l ? num((a || {}).amount) + num((l || {}).amount) : ''; };
+  const any = ['Cash', 'Swipe USD', 'Swipe ZiG', 'Swipe', 'EcoCash', 'EcoCash ZiG'].map((m) => cur('Day', m) || cur('Night', m)).find(Boolean);
+  const rate0 = num(['Swipe ZiG', 'EcoCash ZiG'].map((m) => (cur('Day', m) || cur('Night', m) || {}).rate).find((r) => num(r) > 0)) || lastZigRate();
+  const shift = (S, s) => [...SALE_M.map(([M, k, t]) => ({ k: s + '_' + k, label: `${S} shift: ${t}`, type: 'money', def: v(S, M), half: true })), { k: s + '_by', label: S + ' shift cashier', half: true, def: (cur(S, 'Cash') || {}).payee_name || '' }];
   formSheet('Day and night shift sales', [
     { k: 'date', label: 'Date of the sales', type: 'date', def: d0, req: true, half: true }, { k: 'ref', label: 'Receipt numbers (from – to)', half: true, def: any ? any.ref || '' : '', help: 'For example 5401 – 5488' },
-    { k: 'day_cash', label: 'Day shift: cash', type: 'money', def: v('Day', 'Cash'), half: true }, { k: 'day_swipe', label: 'Day shift: swipe / card', type: 'money', def: v('Day', 'Swipe'), half: true },
-    { k: 'day_eco', label: 'Day shift: EcoCash', type: 'money', def: v('Day', 'EcoCash'), half: true }, { k: 'day_by', label: 'Day shift cashier', half: true, def: (cur('Day', 'Cash') || {}).payee_name || '' },
-    { k: 'night_cash', label: 'Night shift: cash', type: 'money', def: v('Night', 'Cash'), half: true }, { k: 'night_swipe', label: 'Night shift: swipe / card', type: 'money', def: v('Night', 'Swipe'), half: true },
-    { k: 'night_eco', label: 'Night shift: EcoCash', type: 'money', def: v('Night', 'EcoCash'), half: true }, { k: 'night_by', label: 'Night shift cashier', half: true, def: (cur('Night', 'Cash') || {}).payee_name || '' },
+    ...shift('Day', 'day'), ...shift('Night', 'night'),
+    { k: 'zig_rate', label: 'ZiG rate (ZiG per US$1)', type: 'number', def: rate0, half: true, help: 'Used to work out the US$ value of ZiG swipes and ZiG EcoCash.' },
     { k: 'note', label: 'Note', type: 'textarea', rows: 2 },
   ], {}, (x) => {
-    const total = ['day_cash', 'day_swipe', 'day_eco', 'night_cash', 'night_swipe', 'night_eco'].reduce((a, k) => a + num(x[k]), 0);
+    const rate = num(x.zig_rate), zigIn = ['day', 'night'].reduce((a, s) => a + num(x[s + '_swipe_zig']) + num(x[s + '_eco_zig']), 0);
+    if (zigIn > 0 && !(rate > 0)) throw new Error('Enter the ZiG rate so the ZiG payments can be recorded in US$.');
+    const amtOf = (s, M, k) => (isZig(M) ? (num(x[s + '_' + k]) > 0 ? r2(num(x[s + '_' + k]) / rate) : 0) : num(x[s + '_' + k]));
+    const total = ['day', 'night'].reduce((a, s) => a + SALE_M.reduce((t, [M, k]) => t + amtOf(s, M, k), 0), 0);
     if (!total && !APP.all('cash').some((c) => c.date === x.date && isSales(c))) throw new Error('Enter at least one amount.');
-    [['Day', 'day'], ['Night', 'night']].forEach(([S, s]) => [['Cash', 'cash'], ['Swipe', 'swipe'], ['EcoCash', 'eco']].forEach(([M, m]) => {
-      const amt = num(x[s + '_' + m]), old = APP.all('cash').find((c) => c.date === x.date && c.category === SALES[S] && (c.method || 'Cash') === M);
-      if (amt > 0) APP.save('cash', { ...(old || {}), date: x.date, kind: 'Income', category: SALES[S], method: M, amount: amt, ref: x.ref, payee: S + ' shift', payee_name: x[s + '_by'], description: x.note });
-      else if (old) APP.del('cash', old.id);
-    }));
+    [['Day', 'day'], ['Night', 'night']].forEach(([S, s]) => {
+      const legacy = APP.all('cash').find((c) => c.date === x.date && c.category === SALES[S] && c.method === 'Swipe');
+      SALE_M.forEach(([M, k]) => {
+        const amt = amtOf(s, M, k), old = APP.all('cash').find((c) => c.date === x.date && c.category === SALES[S] && (c.method || 'Cash') === M) || (M === 'Swipe USD' ? legacy : null);
+        if (amt > 0) { const d = { ...(old || {}), date: x.date, kind: 'Income', category: SALES[S], method: M, amount: amt, ref: x.ref, payee: S + ' shift', payee_name: x[s + '_by'], description: x.note }; if (isZig(M)) { d.zig = r2(x[s + '_' + k]); d.rate = rate; } else { delete d.zig; delete d.rate; } APP.save('cash', d); }
+        else if (old) APP.del('cash', old.id);
+      });
+      if (legacy && APP.all('cash').some((c) => c.id === legacy.id && c.method === 'Swipe')) APP.del('cash', legacy.id);
+    });
     toast(`Sales saved for ${fdate(x.date)}: ${money(total)}`);
-  }, { extra: '<p class="muted sm full">If sales for this date were already entered, these amounts replace them. Swipe and EcoCash go straight to the bank, so only cash needs banking.</p>' });
+  }, { extra: '<p class="muted sm full">If sales for this date were already entered, these amounts replace them. Swipes and EcoCash go straight to the bank, so only USD cash needs banking. ZiG payments are entered in ZiG and recorded in the book at their US$ value.</p>' });
 }
 const PAYMENT = {
   key: 'cash', col: 'cash', title: 'Cash book', one: 'payment', dateKey: 'date',
   defaults: () => ({ date: today(), kind: 'Expense', method: 'Cash', approved_by: '' }),
   fields: () => [
     { k: 'date', label: 'Date paid', type: 'date', req: true, half: true }, { k: 'category', label: 'What was it for', type: 'select', opts: PAY_TYPES, req: true, half: true },
-    { k: 'payee', label: 'Paid to (company or person)', type: 'datalist', opts: payees, req: true, half: true, help: 'For example the pharmaceutical company, Starlink, the surgeon’s name' }, { k: 'amount', label: 'Amount', type: 'money', req: true, half: true },
-    { k: 'method', label: 'Paid by', type: 'select', opts: METHODS, half: true }, { k: 'ref', label: 'Invoice / voucher no.', half: true },
+    { k: 'payee', label: 'Paid to (company or person)', type: 'datalist', opts: payees, req: true, half: true, help: 'For example the pharmaceutical company, Starlink, the surgeon’s name' }, { k: 'method', label: 'Paid by', type: 'select', opts: METHODS, half: true },
+    { k: 'amount', label: 'Amount (US$)', type: 'money', req: true, half: true, show: (d) => !isZig(d.method) }, ...zigFields(), { k: 'ref', label: 'Invoice / voucher no.', half: true },
     { k: 'case', label: 'Theatre case / patient', half: true, show: (d) => PROS.includes(d.category) }, { k: 'approved_by', label: 'Approved by', half: true },
     { k: 'description', label: 'Details', type: 'textarea', rows: 2 },
   ],
-  prep: (d) => ({ ...d, kind: 'Expense' }),
+  prep: (d) => zigPrep({ ...d, kind: 'Expense' }),
   titleOf: (c) => c.payee + ' · ' + c.category,
   attach: attachDocs, extra: filesCard,
 };
@@ -102,11 +112,11 @@ const RECEIPT = {
   defaults: () => ({ date: today(), kind: 'Income', method: 'Cash' }),
   fields: [
     { k: 'date', label: 'Date', type: 'date', req: true, half: true }, { k: 'category', label: 'Money in from', type: 'select', opts: REC_TYPES.filter((x) => !x.includes('shift')), req: true, half: true },
-    { k: 'payee', label: 'Received from', half: true }, { k: 'amount', label: 'Amount', type: 'money', req: true, half: true },
-    { k: 'method', label: 'Received as', type: 'select', opts: METHODS, half: true }, { k: 'ref', label: 'Receipt no.', half: true },
+    { k: 'payee', label: 'Received from', half: true }, { k: 'method', label: 'Received as', type: 'select', opts: METHODS, half: true },
+    { k: 'amount', label: 'Amount (US$)', type: 'money', req: true, half: true, show: (d) => !isZig(d.method) }, ...zigFields(), { k: 'ref', label: 'Receipt no.', half: true },
     { k: 'description', label: 'Details', type: 'textarea', rows: 2 },
   ],
-  prep: (d) => ({ ...d, kind: 'Income' }),
+  prep: (d) => zigPrep({ ...d, kind: 'Income' }),
   titleOf: (c) => c.category + ' · ' + (c.payee || ''),
   attach: attachDocs, extra: filesCard,
 };
@@ -124,18 +134,20 @@ function cashBookPage(el) {
   const ins = rows.filter((c) => c.kind === 'Income').sort((a, b) => b.date.localeCompare(a.date)), outs = rows.filter((c) => c.kind === 'Expense').sort((a, b) => b.date.localeCompare(a.date));
   const first = rows.reduce((m, c) => (!m || c.date < m ? c.date : m), ''), opening = first ? cashOnHand(addDays(first, -1)) : cashOnHand();
   const salesCash = sum(rows.filter((c) => isSales(c) && isCashM(c)), 'amount'), salesOther = sum(rows.filter((c) => isSales(c) && !isCashM(c)), 'amount');
+  const sw = (m) => rows.filter((c) => c.kind === 'Income' && (m === 'Swipe USD' ? ['Swipe USD', 'Swipe'].includes(c.method) : c.method === m));
+  const swUsd = sum(sw('Swipe USD'), 'amount'), swZig = sum(sw('Swipe ZiG'), 'amount'), swZigZ = sum(sw('Swipe ZiG'), 'zig'), ecoIn = sum(sw('EcoCash'), 'amount'), ecoZig = sum(sw('EcoCash ZiG'), 'amount'), ecoZigZ = sum(sw('EcoCash ZiG'), 'zig');
   const paid = sum(outs.filter((c) => !isDeposit(c) && c.category !== PETTY_T), 'amount'), bankedP = sum(outs.filter(isDeposit), 'amount'), toPetty = sum(outs.filter((c) => c.category === PETTY_T), 'amount');
   const cashIn = sum(ins.filter(isCashM), 'amount'), cashOut = sum(outs.filter(isCashM), 'amount');
   const unb = unbankedList(), unbT = sum(unb, 'left'), chk = cashChecks(rows), w = APP.can('cash', true);
   const pro = Object.entries(groupBy(outs.filter((c) => PROS.includes(c.category)), (c) => c.payee || c.category)).map(([k, a]) => ({ who: k, role: a[0].category, n: a.length, amt: sum(a, 'amount') })).sort((a, b) => b.amt - a.amt);
   const byType = Object.entries(groupBy(outs, 'category')).map(([k, a]) => [k, sum(a, 'amount')]).sort((a, b) => b[1] - a[1]);
-  const detIn = (c) => `<b>${esc(c.category)}</b>${c.payee && !isSales(c) ? ' · ' + esc(c.payee) : ''}${c.payee_name ? ` <span class="muted sm">(${esc(c.payee_name)})</span>` : ''}<br><span class="muted sm">${esc([methodName(c.method), c.ref].filter(Boolean).join(' · '))}</span>${c.files_n ? ' 📎' : ''}`;
-  const detOut = (c) => `<b>${esc(isDeposit(c) ? `Banked ${shiftOf(c).toLowerCase()} sales of ${fdate(c.for_date || c.date)}` : c.category === PETTY_T ? 'To petty cash' : c.payee || c.category)}</b><br><span class="muted sm">${esc([isDeposit(c) ? c.payee : c.category === PETTY_T ? '' : c.category, c.case, methodName(c.method), c.ref].filter(Boolean).join(' · '))}</span>${c.files_n ? ' 📎' : ''}`;
+  const detIn = (c) => `<b>${esc(c.category)}</b>${c.payee && !isSales(c) ? ' · ' + esc(c.payee) : ''}${c.payee_name ? ` <span class="muted sm">(${esc(c.payee_name)})</span>` : ''}<br><span class="muted sm">${esc([methodName(c.method, c), c.ref].filter(Boolean).join(' · '))}</span>${c.files_n ? ' 📎' : ''}`;
+  const detOut = (c) => `<b>${esc(isDeposit(c) ? `Banked ${shiftOf(c).toLowerCase()} sales of ${fdate(c.for_date || c.date)}` : c.category === PETTY_T ? 'To petty cash' : c.payee || c.category)}</b><br><span class="muted sm">${esc([isDeposit(c) ? c.payee : c.category === PETTY_T ? '' : c.category, c.case, methodName(c.method, c), c.ref].filter(Boolean).join(' · '))}</span>${c.files_n ? ' 📎' : ''}`;
   el.innerHTML = `<div class="bar"><input type="search" placeholder="Search payee, invoice, details" value="${esc(st.q)}" data-q>${rangeBar(st)}<span class="sp"></span>
       ${w ? '<button class="btn" id="cS">+ Day &amp; night sales</button><button class="btn" id="cP">+ Payment</button><button class="btn ghost" id="cD">+ Bank deposit</button><button class="btn ghost" id="cT">+ To petty cash</button><button class="btn ghost" id="cR">+ Other money in</button><button class="btn ghost" id="cC">Count cash</button>' : ''}
       <button class="btn ghost" id="cPr">Print / PDF</button><button class="btn ghost" id="cX">Excel</button></div>
     <div id="cbBody">
-    ${stats([[money(salesCash), 'cash sales'], [money(salesOther), 'swipe & EcoCash sales'], [money(paid), 'payments'], [money(bankedP), 'banked'], [money(toPetty), 'to petty cash'], [money(cashOnHand()), 'cash on hand now (book)'], [money(unbT), 'sales not yet banked', unb.some((u) => u.date < addDays(today(), -1)) ? 'alert' : unbT ? 'warn' : ''], [chk.length, 'things to check', chk.length ? 'alert' : '']])}
+    ${stats([[money(salesCash), 'USD cash sales'], [money(swUsd), 'Swipe Nostro (USD)'], [money(swZig), `Swipe ZiG (${fzig(swZigZ)})`], [money(ecoIn), 'EcoCash USD'], [money(ecoZig), `EcoCash ZiG (${fzig(ecoZigZ)})`], [money(paid), 'payments'], [money(bankedP), 'banked'], [money(toPetty), 'to petty cash'], [money(cashOnHand()), 'cash on hand now (book)'], [money(unbT), 'sales not yet banked', unb.some((u) => u.date < addDays(today(), -1)) ? 'alert' : unbT ? 'warn' : ''], [chk.length, 'things to check', chk.length ? 'alert' : '']])}
     ${chk.length ? `<div class="card bad"><h3>Things to check</h3>${table([{ h: 'Date', f: (x) => fdate(x.c.date) }, { h: 'Problem', f: (x) => `<b>${esc(x.why)}</b>` }, { h: 'Entry', f: (x) => esc([x.c.category, x.c.payee, x.c.ref, x.c.description].filter(Boolean).join(' · ')) }, { h: 'Amount', num: true, f: (x) => money(x.c.amount) }], chk, { click: (x) => x.c.id && openEntry(x.c) })}</div>` : ''}
     <div class="grid2 book">
       <div class="card"><h3>Money in <span class="muted sm">(receipts)</span></h3>${table([{ h: 'Date', f: (c) => fdate(c.date), x: (c) => c.date }, { h: 'Details', f: detIn }, { h: 'Amount', num: true, f: (c) => money(c.amount), x: (c) => num(c.amount) }], ins, { empty: 'No money in for this period.', click: openEntry, foot: ['Total in', '', money(sum(ins, 'amount'))] })}</div>
@@ -154,10 +166,10 @@ function cashBookPage(el) {
   on('cS', () => salesForm()); on('cP', () => editDoc(PAYMENT, null)); on('cD', () => editDoc(DEPOSITF, null)); on('cT', () => editDoc(TRANSFER, null)); on('cR', () => editDoc(RECEIPT, null)); on('cC', () => closeDayForm());
   on('cPr', () => printArea('Cash book', $('#cbBody').innerHTML));
   on('cX', () => downloadXlsx('Cash book ' + today(), [
-    ['Money in', [['Date', 'Type', 'From', 'Method', 'Receipt no.', 'Amount'], ...ins.map((c) => [c.date, c.category, c.payee_name || c.payee || '', methodName(c.method), c.ref || '', num(c.amount)]), ['Total', '', '', '', '', sum(ins, 'amount')]]],
-    ['Money out', [['Date', 'Type', 'Paid to', 'Method', 'Invoice / slip no.', 'Theatre case', 'Approved by', 'Amount'], ...outs.map((c) => [c.date, isDeposit(c) ? c.category + ' (' + (c.for_date || c.date) + ')' : c.category, c.payee || '', methodName(c.method), c.ref || '', c.case || '', c.approved_by || '', num(c.amount)]), ['Total', '', '', '', '', '', '', sum(outs, 'amount')]]],
+    ['Money in', [['Date', 'Type', 'From', 'Method', 'Receipt no.', 'ZiG amount', 'ZiG rate', 'Amount (US$)'], ...ins.map((c) => [c.date, c.category, c.payee_name || c.payee || '', methodName(c.method), c.ref || '', isZig(c.method) ? num(c.zig) : '', isZig(c.method) ? num(c.rate) : '', num(c.amount)]), ['Total', '', '', '', '', sum(ins.filter((c) => isZig(c.method)), 'zig') || '', '', sum(ins, 'amount')]]],
+    ['Money out', [['Date', 'Type', 'Paid to', 'Method', 'Invoice / slip no.', 'Theatre case', 'Approved by', 'Amount'], ...outs.map((c) => [c.date, isDeposit(c) ? c.category + ' (' + (c.for_date || c.date) + ')' : c.category, c.payee || '', methodName(c.method, c), c.ref || '', c.case || '', c.approved_by || '', num(c.amount)]), ['Total', '', '', '', '', '', '', sum(outs, 'amount')]]],
     ['Banking', [['Sales of', 'Day cash sales', 'Day banked', 'Night cash sales', 'Night banked', 'Not yet banked'], ...bankingRows().map((r) => [r.date, r.dS, r.dB, r.nS, r.nB, r.left])]],
-    ['Summary', [['Cash on hand at the start', opening], ['Cash received', cashIn], ['Cash out', cashOut], ['Cash on hand at the end', opening + cashIn - cashOut], ['Cash sales', salesCash], ['Swipe & EcoCash sales', salesOther], ['Payments', paid], ['Banked', bankedP], ['To petty cash', toPetty]]],
+    ['Summary', [['Cash on hand at the start', opening], ['Cash received', cashIn], ['Cash out', cashOut], ['Cash on hand at the end', opening + cashIn - cashOut], ['Cash sales', salesCash], ['Swipe Nostro (USD), all money in', swUsd], ['Swipe ZiG, US$ value', swZig], ['Swipe ZiG, in ZiG', swZigZ], ['EcoCash USD, all money in', ecoIn], ['EcoCash ZiG, US$ value', ecoZig], ['EcoCash ZiG, in ZiG', ecoZigZ], ['Payments', paid], ['Banked', bankedP], ['To petty cash', toPetty]]],
   ]));
 }
 

@@ -48,7 +48,7 @@ function loadSampleNow() {
   for (let d = 13; d >= 0; d--) {
     [['Day', RI(260, 720), RI(40, 220), RI(0, 90)], ['Night', RI(90, 380), RI(0, 120), RI(0, 60)]].forEach(([S, c, sw, eco]) => {
       save('cash', { date: D(d), kind: 'Income', category: SALES[S], method: 'Cash', amount: c, ref: `${5000 + d * 60}–${5040 + d * 60}`, payee: S + ' shift', payee_name: S === 'Day' ? 'Tendai' : 'Rufaro' });
-      if (sw) save('cash', { date: D(d), kind: 'Income', category: SALES[S], method: 'Swipe', amount: sw, ref: `${5000 + d * 60}–${5040 + d * 60}`, payee: S + ' shift' });
+      if (sw) save('cash', { date: D(d), kind: 'Income', category: SALES[S], method: 'Swipe USD', amount: sw, ref: `${5000 + d * 60}–${5040 + d * 60}`, payee: S + ' shift' });
       if (eco) save('cash', { date: D(d), kind: 'Income', category: SALES[S], method: 'EcoCash', amount: eco, ref: `${5000 + d * 60}–${5040 + d * 60}`, payee: S + ' shift' });
       if (d >= 2 || (d === 1 && S === 'Day')) save('cash', { date: D(Math.max(d - 1, 0)), kind: 'Expense', category: DEPOSIT[S], method: 'Cash', for_date: D(d), amount: d === 1 ? c - 40 : c, payee: 'CBZ', ref: 'DS' + (88000 + d * 2 + (S === 'Day' ? 0 : 1)) });
     });
