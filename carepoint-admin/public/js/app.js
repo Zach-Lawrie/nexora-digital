@@ -56,7 +56,7 @@ function shell() {
   document.title = s.hospital + ' · CarePoint Admin';
   $('#app').innerHTML = `<aside id="side"><div class="brand">${brandMark()}<div><b>${esc(s.hospital)}</b><span>CarePoint Admin</span></div></div>
     <nav id="nav">${navHtml()}</nav>
-    <div class="me-i">${installBtn('sm ghost light')}</div><div class="me"><a href="#/account"><b>${esc(APP.me.name)}</b><span>${esc(APP.roles[APP.me.role])}${APP.me.dept ? ' · ' + esc(APP.me.dept) : ''}</span></a><button class="btn sm ghost" id="logout">Sign out</button></div></aside>
+    <div class="me-i">${installBtn('sm ghost light')}</div><div class="me"><a href="#/account"><b>${esc(APP.me.name)}</b><span>${esc(APP.roles[APP.me.role])}${APP.me.dept ? ' · ' + esc(APP.me.dept) : ''}</span></a><button class="btn sm ghost" id="logout">Sign out</button></div>${MADEBY}</aside>
     <div id="shade"></div>
     <section id="page"><header id="top"><button id="menu" aria-label="Menu">☰</button><h1 id="title"></h1><span class="sp"></span><input id="gsearch" type="search" placeholder="Search patients, stock, staff, invoices…" aria-label="Search"><span class="sp hide-m"></span><span id="sync" class="sync"></span><button id="bell" class="bell" aria-label="Notifications">🔔<em id="bellN" hidden></em></button><a class="who" href="#/account"><span class="av">${esc(APP.me.name.split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase())}</span><span class="hide-m"><b>${esc(APP.me.name)}</b><small>${esc(APP.roles[APP.me.role])}</small></span></a></header><main id="main"></main></section>`;
   $('#menu').onclick = () => document.body.classList.toggle('navopen');

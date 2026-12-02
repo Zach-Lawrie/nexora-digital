@@ -131,6 +131,7 @@ const brandMark = () => (APP.brand && APP.brand.logo ? `<img class="logo" src="$
 // CarePoint support contacts (emails forward to the CarePoint team)
 const SUPPORT_EMAIL = 'support@carepointzw.app', INFO_EMAIL = 'info@carepointzw.app';
 const supportLink = (e) => `<a href="mailto:${e || SUPPORT_EMAIL}">${e || SUPPORT_EMAIL}</a>`;
+const MADEBY = '<a class="madeby-s" href="https://nexoradigitalzim.com" target="_blank" rel="noopener"><svg viewBox="0 0 100 100" aria-hidden="true"><polygon points="50,4 89.8,27 89.8,73 50,96 10.2,73 10.2,27" fill="#1E9BE9"/><polygon points="50,14 81.2,32 81.2,68 50,86 18.8,68 18.8,32" fill="none" stroke="#B6EE3A" stroke-width="3.7"/><path d="M35.3 66.9V33.1l29.4 33.8V33.1" fill="none" stroke="#fff" stroke-width="7.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="64.7" cy="33.1" r="5" fill="#B6EE3A"/></svg>Made by Nexora Digital</a>';
 const DEFAULT_SETTINGS = {
   hospital: 'Our Hospital', currency_symbol: '$',
   departments: ['OPD', 'Theatre', 'Maternity Ward', 'Male Ward', 'Female Ward', 'Paediatric Ward', 'Casualty', 'Pharmacy', 'Administration', 'Kitchen'],
