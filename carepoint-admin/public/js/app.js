@@ -201,16 +201,18 @@ function settingsPage(el) {
 }
 async function usersPage(el) {
   el.innerHTML = '<div class="empty">Loading…</div>';
-  let users = []; try { users = (await api('users')).users; } catch (e) { el.innerHTML = `<div class="empty">${esc(e.message)} Users can only be managed while online.</div>`; return; }
+  let users = [], req = false; try { const r = await api('users'); users = r.users; req = r.mfa_admin_required; } catch (e) { el.innerHTML = `<div class="empty">${esc(e.message)} Users can only be managed while online.</div>`; return; }
   el.innerHTML = `<div class="note">Each person gets their own login. The role decides what they can see. Only <b>Administrator</b> and <b>Accounts & claims</b> see money (cash book, claims, theatre payments). Department staff only see their own department.</div>
     <div class="bar"><span class="sp"></span><button class="btn" id="uAdd">+ New login</button></div>
-    ${table([{ h: 'Name', f: (u) => `<b>${esc(u.name)}</b>${u.active ? '' : ' ' + pill('Disabled', 'bad')}<br><span class="muted sm">${esc(u.username)}</span>` }, { h: 'Role', f: (u) => esc(APP.roles[u.role]) + (u.dept ? `<br><span class="muted sm">${esc(u.dept)}</span>` : '') }, { h: 'Linked employee', f: (u) => esc(nameOf('employees', u.emp)) }, { h: 'Last sign-in', f: (u) => (u.last_login ? fdate(u.last_login) + ' ' + ftime(u.last_login) : pill(u.must_change ? 'Not signed in yet' : 'Never', 'warn')) }], users, { click: (u) => userForm(u) })}
+    ${table([{ h: 'Name', f: (u) => `<b>${esc(u.name)}</b>${u.active ? '' : ' ' + pill('Disabled', 'bad')}<br><span class="muted sm">${esc(u.username)}</span>` }, { h: 'Role', f: (u) => esc(APP.roles[u.role]) + (u.dept ? `<br><span class="muted sm">${esc(u.dept)}</span>` : '') }, { h: 'Linked employee', f: (u) => esc(nameOf('employees', u.emp)) }, { h: 'Last sign-in', f: (u) => (u.last_login ? fdate(u.last_login) + ' ' + ftime(u.last_login) : pill(u.must_change ? 'Not signed in yet' : 'Never', 'warn')) }, { h: '2-step login', f: (u) => (u.mfa ? pill('On', 'ok') : u.role === 'admin' && req ? pill('Required, not set up', 'bad') : '<span class="muted">Off</span>') }], users, { click: (u) => userForm(u) })}
+    ${req ? '<p class="muted sm">2-step login is required for administrators at this hospital (set by Nexora Digital).</p>' : ''}
     <h3 class="mt">What each role can do</h3>${table([{ h: 'Role', f: (r) => `<b>${esc(APP.roles[r])}</b>` }, { h: 'Can see', f: (r) => esc(Object.entries(APP.perms).filter(([c, p]) => p.r.includes(r) && c !== 'settings').map(([c]) => COLNAMES[c] || c).join(', ')) }], Object.keys(APP.roles))}`;
   $('#uAdd').onclick = () => userForm(null);
   function userForm(u) {
     formSheet(u ? u.name : 'New login', [{ k: 'name', label: 'Full name', req: true, half: true }, { k: 'username', label: 'Username (for signing in)', req: true, half: true, ro: !!u }, { k: 'role', label: 'Role', type: 'select', opts: Object.entries(APP.roles), req: true, half: true }, { k: 'dept', label: 'Department (for department staff)', type: 'select', opts: LOOK.dept, half: true }, { k: 'emp', label: 'Linked employee (for the attendance register)', type: 'select', opts: LOOK.employee, half: true }, ...(u ? [{ k: 'active', label: 'Login active', type: 'check', half: true }] : [{ k: 'password', label: 'Starting password (blank = make one)', half: true }])], u || { role: 'dept' }, (d) => {
       api('users', { ...d, id: u && u.id }).then((r) => { if (r.password) showPw(d.username, r.password); else toast('Saved'); usersPage(el); }).catch((e) => toast(e.message, true));
-    }, { extra: u ? '<p><button type="button" class="btn sm ghost" id="uReset">Reset password</button></p>' : '' });
+    }, { extra: u ? `<p class="row gap"><button type="button" class="btn sm ghost" id="uReset">Reset password</button>${u.mfa ? '<button type="button" class="btn sm ghost" id="uMfa">Reset 2-step login (lost phone)</button>' : ''}</p>` : '' });
+    if (u && u.mfa) $('#uMfa').onclick = () => confirmBox(`Reset 2-step login for ${esc(u.name)}? They will sign in with just their password and can set it up again on a new phone.`, 'Reset', () => api('users', { id: u.id, reset_mfa: true }).then(() => { toast('2-step login reset'); closeSheet(); usersPage(el); }).catch((e) => toast(e.message, true)));
     if (u) $('#uReset').onclick = () => confirmBox(`Make a new password for ${esc(u.name)}? Their old one stops working.`, 'Reset', () => api('users', { id: u.id, reset: true }).then((r) => showPw(u.username, r.password)).catch((e) => toast(e.message, true)));
   }
   function showPw(user, pw) { sheet('Login details', `<p>Give these to the person. They must choose their own password the first time they sign in.</p><div class="pw"><span>Website</span><b>${esc(location.host)}</b><span>Username</span><b>${esc(user)}</b><span>Password</span><b>${esc(pw)}</b></div><div class="actions"><span class="sp"></span><button class="btn" data-close>Done</button></div>`); }
@@ -237,9 +239,10 @@ async function auditPage(el) {
   $('#aq').onkeydown = (e) => { if (e.key === 'Enter') { st.q = e.target.value; auditPage(el); } };
 }
 function accountPage(el) {
-  el.innerHTML = `<div class="card"><h3>${esc(APP.me.name)}</h3><p>${esc(APP.roles[APP.me.role])}${APP.me.dept ? ' · ' + esc(APP.me.dept) : ''} · username <b>${esc(APP.me.username)}</b></p></div><div class="card" id="pwc"></div>
+  el.innerHTML = `<div class="card"><h3>${esc(APP.me.name)}</h3><p>${esc(APP.roles[APP.me.role])}${APP.me.dept ? ' · ' + esc(APP.me.dept) : ''} · username <b>${esc(APP.me.username)}</b></p></div><div class="card" id="pwc"></div><div class="card" id="mfc"></div>
     <div class="card"><h3>Install on your phone or computer</h3><p class="muted">Chrome or Edge (Android, Windows, Mac): press Install below, or open the browser menu and choose <b>Install app</b> / <b>Add to Home screen</b>. iPhone: open in Safari, tap Share, then <b>Add to Home Screen</b>. It then opens like an app and works without network.</p>${installBtn('')}</div>`;
   passwordForm($('#pwc'), false);
+  if (APP.online !== false) mfaCard($('#mfc')); else $('#mfc').innerHTML = '<h3>2-step login</h3><p class="muted">Connect to the internet to change this.</p>';
 }
 function passwordForm(box, forced) {
   box.innerHTML = `<h3>${forced ? 'Choose your own password' : 'Change password'}</h3>${forced ? '<p>You signed in with a starting password. Choose your own to continue.</p>' : ''}<form class="form" id="pwF"><div class="fld full"><label>Current password</label><input type="password" name="old" autocomplete="current-password" required></div><div class="fld half"><label>New password (8+ characters)</label><input type="password" name="password" minlength="8" autocomplete="new-password" required></div><div class="fld half"><label>New password again</label><input type="password" name="again" autocomplete="new-password" required></div><p class="err"></p><div class="actions"><span class="sp"></span><button class="btn">Save password</button></div></form>`;
@@ -287,6 +290,8 @@ async function start() {
     me = cached; APP.online = false;
   }
   if (me.user.must_change) { app.innerHTML = '<div class="auth"><div class="card" id="pwc"></div></div>'; passwordForm($('#pwc'), true); return; }
+  APP.mfaOn = !!me.mfa_on;
+  if (me.must_mfa) { app.innerHTML = `<div class="auth"><div class="card"><h2>Set up 2-step login</h2><p>${esc(APP.brand.name)} requires administrators to use 2-step login. It takes about a minute.</p><div id="mfb"></div><p class="muted sm mt"><a href="#" id="mOut">Sign out</a></p></div></div>`; $('#mOut').onclick = async (e) => { e.preventDefault(); try { await api('logout', {}); } catch (x) {} location.reload(); }; mfaSetup($('#mfb')); return; }
   localStorage.setItem('cp_me_' + HCODE, JSON.stringify(me));
   if (me.hospital) { APP.brand = me.hospital; localStorage.setItem(bk, JSON.stringify(me.hospital)); }
   Object.assign(APP, { me: me.user, roles: me.roles, perms: me.perms, moneyOK: me.money, costOK: me.stockcost });
@@ -303,7 +308,43 @@ function loginView(app) {
     <form class="form" id="lf"><div class="fld full"><label>Username</label><input name="username" autocomplete="username" autocapitalize="none" required></div><div class="fld full"><label>Password</label><input type="password" name="password" autocomplete="current-password" required></div><p class="err"></p><button class="btn full">Sign in</button></form>
     <p class="muted sm">Forgot your password? Ask the administrator to reset it.</p><p class="muted sm">Not ${esc(APP.brand.name)}? <a href="#" id="chH">Change hospital</a></p><div class="row gap" style="margin-top:10px">${installBtn()}</div></div></div>`;
   $('#chH').onclick = (e) => { e.preventDefault(); codeView(app); };
-  $('#lf').onsubmit = async (e) => { e.preventDefault(); const f = e.target; try { await api('login', { username: f.elements.username.value, password: f.elements.password.value }); location.reload(); } catch (x) { $('.err', f).textContent = x.message; } };
+  $('#lf').onsubmit = async (e) => { e.preventDefault(); const f = e.target; try { const r = await api('login', { username: f.elements.username.value, password: f.elements.password.value }); if (r.mfa) return codeStep(app, r.ticket); location.reload(); } catch (x) { $('.err', f).textContent = x.message; } };
+}
+// second step of signing in: the 6-digit code from the authenticator app (or a backup code)
+function codeStep(app, ticket, ep) {
+  app.innerHTML = `<div class="auth"><div class="card"><div class="brand">${brandMark()}<div><b>${esc(APP.brand.name)}</b><span>CarePoint Admin</span></div></div>
+    <h2 style="margin:6px 0">Enter your code</h2><p class="muted">Open your authenticator app (Google Authenticator, Microsoft Authenticator…) and type the 6-digit code for CarePoint.</p>
+    <form class="form" id="cf"><div class="fld full"><label>Code</label><input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="9" placeholder="123456" required autofocus style="font-size:22px;letter-spacing:4px;text-align:center"></div><p class="err"></p><button class="btn full">Continue</button></form>
+    <p class="muted sm">Lost your phone? Type one of your backup codes instead (looks like ab12-cd34), or ask the administrator to reset your 2-step login.</p><p class="muted sm"><a href="#" id="cBack">Back to sign in</a></p></div></div>`;
+  $('#cBack').onclick = (e) => { e.preventDefault(); loginView(app); };
+  $('#cf').onsubmit = async (e) => { e.preventDefault(); const f = e.target; try { await api(ep || 'login/mfa', { ticket, code: f.elements.code.value.trim() }); location.reload(); } catch (x) { $('.err', f).textContent = x.message; if (/password again/.test(x.message)) setTimeout(() => loginView(app), 1800); } };
+}
+// turning on 2-step login: scan the QR code, confirm one code, keep the backup codes
+function mfaSetup(box, opts) {
+  opts = opts || {}; const ep = opts.ep || 'mfa';
+  box.innerHTML = '<p class="muted">Preparing…</p>';
+  api(ep + '/start', {}).then((r) => {
+    let qr = ''; try { const q = qrcode(0, 'M'); q.addData(r.uri); q.make(); qr = q.createSvgTag({ cellSize: 5, margin: 2, scalable: true }); } catch (e) {}
+    box.innerHTML = `<ol class="list"><li>Install <b>Google Authenticator</b> or <b>Microsoft Authenticator</b> on your phone (free).</li><li>In the app, tap <b>+</b> and scan this code:</li></ol>
+      <div class="qrbox">${qr}</div><p class="muted sm">Can’t scan? Choose “enter a setup key” in the app and type: <b class="mono">${esc(r.secret.replace(/(.{4})/g, '$1 ').trim())}</b></p>
+      <form class="form" id="mfC"><div class="fld full"><label>3. Type the 6-digit code the app now shows</label><input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required style="font-size:20px;letter-spacing:4px"></div><p class="err"></p><button class="btn">Turn on 2-step login</button></form>`;
+    $('#mfC', box).onsubmit = async (e) => { e.preventDefault(); const f = e.target; try { const x = await api(ep + '/confirm', { code: f.elements.code.value.trim() }); showCodes(box, x.codes, opts.done); } catch (er) { $('.err', f).textContent = er.message; } };
+  }).catch((e) => { box.innerHTML = `<p class="err">${esc(e.message)}</p>`; });
+}
+function showCodes(box, codes, done) {
+  box.innerHTML = `<h3>2-step login is on ✓</h3><p><b>Save these backup codes</b> somewhere safe (write them down or take a screenshot). Each one works once if you lose your phone.</p><div class="codes">${codes.map((c) => `<b class="mono">${esc(c)}</b>`).join('')}</div><div class="row gap"><button class="btn ghost" id="cpC">Copy codes</button><button class="btn" id="cDone">I have saved them</button></div>`;
+  $('#cpC', box).onclick = async () => { try { await navigator.clipboard.writeText(codes.join('\n')); toast('Codes copied'); } catch (e) { toast('Select the codes and copy them'); } };
+  $('#cDone', box).onclick = () => (done ? done() : location.reload());
+}
+function mfaCard(box) {
+  const on = APP.mfaOn;
+  box.innerHTML = `<h3>2-step login ${on ? pill('On', 'ok') : pill('Off', 'warn')}</h3><p class="muted">${on ? 'Signing in needs your password and a code from your phone. Even if someone learns your password, they cannot get in.' : 'Protect your account: signing in will also need a 6-digit code from an app on your phone. Strongly recommended for administrators and accounts staff.'}</p>
+    <div class="row gap">${on ? '<button class="btn ghost" id="mNew">New backup codes</button><button class="btn ghost danger" id="mOff">Turn off</button>' : '<button class="btn" id="mOn">Turn on 2-step login</button>'}</div><div id="mBox" class="mt"></div>`;
+  if (!on) $('#mOn', box).onclick = () => mfaSetup($('#mBox', box));
+  else {
+    $('#mNew', box).onclick = () => formSheet('New backup codes', [{ k: 'code', label: '6-digit code from your app', req: true }], {}, (d) => api('mfa/codes', d).then((r) => { closeSheet(); showCodes($('#mBox', box), r.codes, () => { $('#mBox', box).innerHTML = ''; }); }).catch((e) => toast(e.message, true)));
+    $('#mOff', box).onclick = () => formSheet('Turn off 2-step login', [{ k: 'password', label: 'Your password', type: 'password', req: true }], {}, (d) => api('mfa/off', d).then(() => { toast('2-step login is off'); location.reload(); }).catch((e) => toast(e.message, true)));
+  }
 }
 function codeView(app, msg) {
   app.innerHTML = `<div class="auth"><div class="card"><div class="brand">${CROSS}<div><b>CarePoint Admin</b><span>Hospital administration</span></div></div>${msg ? `<p class="err">${esc(msg)}</p>` : ''}<form class="form" id="hf"><div class="fld full"><label>Hospital code</label><input name="h" autocapitalize="none" placeholder="for example: parirenyatwa" value="${esc(HCODE === 'main' ? '' : HCODE)}" required></div><p class="muted sm">Your administrator or Nexora Digital gives you this code. It is also in your sign-in link.</p><button class="btn full">Continue</button></form></div></div>`;

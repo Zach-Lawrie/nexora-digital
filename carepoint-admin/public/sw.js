@@ -1,6 +1,6 @@
 /* CarePoint Admin: keeps the app itself on the device so it opens with no network. Data sync is handled by the app. */
-const CACHE = 'cp-shell-v10';
-const SHELL = ['/', '/index.html', '/js/core.js', '/js/stock.js', '/js/modules.js', '/js/depts.js', '/js/cashbook.js', '/js/sample.js', '/js/app.js', '/vendor/xlsx.mini.min.js', '/icon.svg', '/icon-192.png', '/manifest.webmanifest'];
+const CACHE = 'cp-shell-v11';
+const SHELL = ['/', '/index.html', '/js/core.js', '/js/stock.js', '/js/modules.js', '/js/depts.js', '/js/cashbook.js', '/js/sample.js', '/js/app.js', '/vendor/xlsx.mini.min.js', '/vendor/qrcode.min.js', '/icon.svg', '/icon-192.png', '/manifest.webmanifest'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', (e) => {

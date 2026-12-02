@@ -197,7 +197,7 @@ function fieldHtml(f, v, prefix) {
     case 'date': inp = `<input id="${id}" name="${n}" type="date" value="${esc(v)}" ${req}>`; break;
     case 'time': inp = `<input id="${id}" name="${n}" type="time" value="${esc(v)}" ${req}>`; break;
     case 'lines': case 'rows': return `<div class="fld full rowsf" data-rows="${f.k}"><label>${esc(f.label)}</label><div class="rowsbox"></div><button type="button" class="btn sm ghost" data-addrow>+ Add ${esc(f.one || 'row')}</button></div>`;
-    default: inp = `<input id="${id}" name="${n}" value="${esc(v)}" ${req} ${f.ph ? `placeholder="${esc(f.ph)}"` : ''} ${f.ro ? 'readonly' : ''}>`;
+    default: inp = `<input id="${id}" name="${n}" ${f.type === 'password' ? 'type="password" autocomplete="current-password"' : ''} value="${esc(v)}" ${req} ${f.ph ? `placeholder="${esc(f.ph)}"` : ''} ${f.ro ? 'readonly' : ''}>`;
   }
   return `<div class="fld ${f.half ? 'half' : f.third ? 'third' : 'full'}" data-k="${f.k}">${lab}${inp}${f.help ? `<small>${esc(f.help)}</small>` : ''}</div>`;
 }
