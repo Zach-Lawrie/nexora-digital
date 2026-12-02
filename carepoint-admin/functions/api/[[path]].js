@@ -900,7 +900,7 @@ async function route(req, env) {
   if (p === 'manifest' && m === 'GET') {
     const c = t ? t.code : 'main', nm = t ? t.name : 'CarePoint', ic = t && t.has_icon ? '/api/icon?h=' + c : '/icon-512.png';
     const short = nm.length <= 14 ? nm : nm.replace(/\b(hospital|clinic|medical|centre|center|mission|private|general)\b/gi, '').replace(/\s+/g, ' ').trim().slice(0, 14) || nm.slice(0, 14);
-    return new Response(JSON.stringify({ id: '/h/' + c, name: nm + ' · CarePoint', short_name: short, description: nm + ' hospital administration', start_url: '/h/' + c, scope: '/', display: 'standalone', background_color: '#ffffff', theme_color: '#0f5c5c',
+    return new Response(JSON.stringify({ id: '/h/' + c, name: nm + ' · CarePoint', short_name: short, description: 'CarePoint for ' + nm, start_url: '/h/' + c, scope: '/', display: 'standalone', background_color: '#ffffff', theme_color: '#0f5c5c',
       icons: [{ src: ic, sizes: '512x512', type: 'image/png' }, { src: ic, sizes: '192x192', type: 'image/png' }, { src: ic, sizes: '512x512', type: 'image/png', purpose: 'maskable' }] }), { headers: { 'content-type': 'application/manifest+json', 'cache-control': 'public, max-age=300' } });
   }
   if (p === 'icon' && m === 'GET') {
