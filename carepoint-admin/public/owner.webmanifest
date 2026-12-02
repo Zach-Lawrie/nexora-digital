@@ -1,0 +1,2 @@
+{ "id": "/owner", "name": "CarePoint Owner", "short_name": "CP Owner", "description": "Owner console for all CarePoint hospitals", "start_url": "/owner", "scope": "/", "display": "standalone", "background_color": "#f5f7f6", "theme_color": "#12352f",
+  "icons": [ { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" }, { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" }, { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" } ] }

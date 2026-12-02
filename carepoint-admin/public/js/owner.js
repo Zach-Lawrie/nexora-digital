@@ -8,7 +8,30 @@ async function api(path, data) {
   return j;
 }
 function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 2600); }
-const linkFor = (code) => location.origin + (code === 'main' ? '/' : '/?h=' + code);
+const linkFor = (code) => location.origin + '/h/' + code;
+// the hospital's phone-app icon: its logo centred on white, square, safe for round icons
+function makeIcon(logo, name) {
+  return new Promise((res) => {
+    const c = document.createElement('canvas'); c.width = c.height = 512; const x = c.getContext('2d');
+    const plain = () => { x.fillStyle = '#0f5c5c'; x.fillRect(0, 0, 512, 512); x.fillStyle = '#fff'; x.font = '700 190px system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+      x.fillText(String(name || 'CP').replace(/\b(the|hospital|clinic)\b/gi, '').trim().split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase() || 'CP', 256, 268); res(c.toDataURL('image/png')); };
+    if (!logo) return plain();
+    const img = new Image();
+    img.onload = () => { x.fillStyle = '#fff'; x.fillRect(0, 0, 512, 512); const box = 340, k = Math.min(box / img.width, box / img.height), w = img.width * k, h = img.height * k; x.imageSmoothingQuality = 'high'; x.drawImage(img, (512 - w) / 2, (512 - h) / 2, w, h); res(c.toDataURL('image/png')); };
+    img.onerror = plain; img.src = logo;
+  });
+}
+async function saveIcon(code, logo, name) { try { await api('hospitals', { action: 'icon', code, icon: await makeIcon(logo, name) }); } catch (e) {} }
+function installSheet(h) {
+  const link = linkFor(h.code); let qr = ''; try { const q = qrcode(0, 'M'); q.addData(link); q.make(); qr = q.createSvgTag({ cellSize: 5, margin: 2, scalable: true }); } catch (e) {}
+  const msg = `Hello, here is the CarePoint app for ${h.name}. Open this link on your phone and add it to your home screen: ${link}`;
+  const d = sheet('Install link · ' + h.name, `<div class="row gap" style="align-items:center;margin-bottom:12px"><img src="/api/icon?h=${encodeURIComponent(h.code)}&v=${Date.now()}" alt="" style="width:64px;height:64px;border-radius:16px;border:1px solid var(--line)"><div><b>${esc(h.name)}</b><div class="muted sm">This is how the app shows on their phone.</div></div></div>
+    <div class="link" style="word-break:break-all"><b>${esc(link)}</b></div>
+    <div class="row gap mt"><button class="btn" id="iCopy">Copy link</button><a class="btn ghost" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(msg)}">Send on WhatsApp</a><a class="btn ghost" href="${esc(link)}" target="_blank" rel="noopener">Open</a></div>
+    ${qr ? `<div class="qrbox mt" style="max-width:200px">${qr}</div><p class="muted sm">Staff can scan this with their phone camera.</p>` : ''}
+    <p class="sm mt"><b>Android:</b> open the link in Chrome, then tap “Install app” (or ⋮ → “Add to Home screen”).<br><b>iPhone:</b> open the link in Safari, tap Share, then “Add to Home Screen”.</p>`);
+  $('#iCopy', d).onclick = async () => { try { await navigator.clipboard.writeText(link); toast('Link copied'); } catch (x) { toast(link); } };
+}
 const when = (s) => (s ? new Date(s).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'never');
 const CROSS = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" rx="11" fill="#0f5c5c"/><path d="M17 9h6v8h8v6h-8v8h-6v-8H9v-6h8z" fill="#fff"/></svg>');
 const slug = (s) => String(s || '').toLowerCase().replace(/hospital|clinic|medical|centre|center|the\b/g, '').replace(/[^a-z0-9]/g, '').slice(0, 20) || '';
@@ -140,7 +163,7 @@ async function hospitalsPage(el) {
     <div class="link">${esc(linkFor(h.code))}</div>
     <ul class="admins">${h.admins.map((a) => `<li>Admin: <b>${esc(a.name)}</b> (${esc(a.username)}) ${a.mfa ? pill('2-step on', 'ok') : pill('2-step off', h.mfa_admin ? 'bad' : '')} · last sign-in ${esc(when(a.last_login))} <button class="btn ghost sm" data-reset="${esc(h.code)}" data-user="${esc(a.id)}">Reset password</button>${a.mfa ? `<button class="btn ghost sm" data-rmfa="${esc(h.code)}" data-user="${esc(a.id)}">Reset 2-step</button>` : ''}</li>`).join('') || '<li class="muted">No administrator yet</li>'}</ul>
     <p class="mt"><label class="toggle"><input type="checkbox" data-mfareq="${esc(h.code)}" ${h.mfa_admin ? 'checked' : ''}> Require 2-step login for administrators</label></p>
-    <div class="row mt"><button class="btn ghost sm" data-edit="${esc(h.code)}">Edit name / logo</button><button class="btn ghost sm" data-admin="${esc(h.code)}">Add administrator</button><button class="btn ghost sm" data-copy="${esc(h.code)}">Copy link</button><a class="btn ghost sm" href="${esc(linkFor(h.code))}" target="_blank" rel="noopener">Open</a><button class="btn ghost sm" data-out="${esc(h.code)}">Sign everyone out</button><button class="btn ${h.active ? 'danger' : ''} sm" data-pause="${esc(h.code)}">${h.active ? 'Pause' : 'Resume'}</button></div>
+    <div class="row mt"><button class="btn ghost sm" data-edit="${esc(h.code)}">Edit name / logo</button><button class="btn ghost sm" data-admin="${esc(h.code)}">Add administrator</button><button class="btn sm" data-install="${esc(h.code)}">Install link</button><button class="btn ghost sm" data-copy="${esc(h.code)}">Copy link</button><a class="btn ghost sm" href="${esc(linkFor(h.code))}" target="_blank" rel="noopener">Open</a><button class="btn ghost sm" data-out="${esc(h.code)}">Sign everyone out</button><button class="btn ${h.active ? 'danger' : ''} sm" data-pause="${esc(h.code)}">${h.active ? 'Pause' : 'Resume'}</button></div>
   </div></div>`).join('')}`;
   $('#addB').onclick = addSheet;
   el.onchange = async (e) => {
@@ -151,10 +174,11 @@ async function hospitalsPage(el) {
   };
   el.onclick = async (e) => {
     const b = e.target.closest('button'); if (!b) return;
-    const h = HOSP.find((x) => x.code === (b.dataset.edit || b.dataset.reset || b.dataset.pause || b.dataset.copy || b.dataset.admin || b.dataset.out || b.dataset.rmfa));
+    const h = HOSP.find((x) => x.code === (b.dataset.edit || b.dataset.reset || b.dataset.pause || b.dataset.copy || b.dataset.install || b.dataset.admin || b.dataset.out || b.dataset.rmfa));
     if (!h) return;
     if (b.dataset.edit) return editSheet(h);
     if (b.dataset.admin) return adminSheet(h);
+    if (b.dataset.install) { if (!h.has_icon) { b.disabled = true; b.textContent = 'Preparing…'; await saveIcon(h.code, h.logo, h.name); h.has_icon = 1; b.disabled = false; b.textContent = 'Install link'; } return installSheet(h); }
     if (b.dataset.copy) { try { await navigator.clipboard.writeText(linkFor(h.code)); toast('Link copied'); } catch (x) { toast(linkFor(h.code)); } return; }
     if (b.dataset.reset) {
       if (!confirm('Make a new temporary password for this administrator? Their old password stops working.')) return;
@@ -240,6 +264,7 @@ function addSheet() {
     try {
       const r = await api('hospitals', { action: 'create', name: f.elements.name.value.trim(), code: f.elements.code.value, logo: f._logo || '', admin_name: f.elements.admin_name.value.trim(), admin_username: f.elements.admin_username.value.trim() });
       const h = { code: r.code, name: f.elements.name.value.trim() };
+      await saveIcon(r.code, f._logo || '', h.name);
       wireCopy(sheet('Hospital created', credsHtml(h, r.username, r.password, true)));
       go();
     } catch (x) { $('.err', f).textContent = x.message; btn.disabled = false; btn.textContent = 'Create hospital'; }
@@ -248,7 +273,7 @@ function addSheet() {
 function editSheet(h) {
   const d = sheet('Edit ' + h.name, `<form id="ef" class="grid"><div class="full"><label>Hospital name</label><input name="name" value="${esc(h.name)}" required></div>${pickHtml(h.logo || '')}<div class="full"><p class="muted sm">Code <b>${esc(h.code)}</b> stays the same, so the link does not change. Staff see the new name and logo the next time the app opens.</p><p class="err"></p><button class="btn">Save</button></div></form>`);
   const f = $('#ef', d); logoPicker(f, h.logo || '');
-  f.onsubmit = async (e) => { e.preventDefault(); try { await api('hospitals', { action: 'edit', code: h.code, name: f.elements.name.value.trim(), logo: f._logo }); closeSheet(); toast('Saved'); go(); } catch (x) { $('.err', f).textContent = x.message; } };
+  f.onsubmit = async (e) => { e.preventDefault(); try { await api('hospitals', { action: 'edit', code: h.code, name: f.elements.name.value.trim(), logo: f._logo }); await saveIcon(h.code, f._logo === undefined ? h.logo : f._logo, f.elements.name.value.trim() || h.name); closeSheet(); toast('Saved'); go(); } catch (x) { $('.err', f).textContent = x.message; } };
 }
 function adminSheet(h) {
   const d = sheet('Add administrator · ' + h.name, `<form id="mf" class="grid"><div><label>Full name</label><input name="admin_name" required></div><div><label>Username</label><input name="admin_username" autocapitalize="none" required></div><div class="full"><p class="muted sm">The hospital’s own administrator can add other staff from inside CarePoint.</p><p class="err"></p><button class="btn">Add</button></div></form>`);
@@ -411,3 +436,6 @@ async function insightsPage(el) {
     <div class="card"><h3>Payments worth a second look</h3>${table([{ h: 'Date', f: (x) => esc(x.date) }, { h: 'Hospital', f: (x) => esc(x.hospital) }, { h: 'Where', f: (x) => esc(x.src) }, { h: 'Paid to', f: (x) => `<b>${esc(x.payee || '')}</b><div class="muted sm">${esc(x.category || '')}</div>` }, { h: 'Amount', n: 1, f: (x) => money(x.amount) }, { h: 'Why', f: (x) => `<span class="sm">${esc(x.why)}</span>` }], all, 'Nothing unusual. ✓')}<p class="muted sm">Pointers to check with the hospital, not accusations. Flagged: amounts far above the usual for their type, and the same amount paid to the same payee within 3 days.</p></div>
     <div class="grid2">${I.map((h) => `<div class="card"><h3>${esc(h.name)}: expected patients, next 14 days</h3>${barList(h.forecast.map(([d, n]) => [new Date(d + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }), n]), { color: '#6d4fc2' })}</div>`).join('')}</div><p class="muted sm">Forecast = the average for the same weekday over the last 8 weeks. AI and these insights never diagnose patients or change records.</p>`;
 }
+
+// installable owner phone app
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});

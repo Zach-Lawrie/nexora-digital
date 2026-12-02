@@ -574,6 +574,9 @@ async function ensureGlobal(DB) {
   await DB.prepare('CREATE TABLE IF NOT EXISTS cp_invoices (id TEXT PRIMARY KEY, no TEXT, code TEXT, period_from TEXT, period_to TEXT, amount REAL, due TEXT, status TEXT, paid_at TEXT, method TEXT, ref TEXT, created_at TEXT)').run();
   await DB.prepare('CREATE TABLE IF NOT EXISTS cp_metrics (hour TEXT NOT NULL, grp TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, ms INTEGER NOT NULL DEFAULT 0, errors INTEGER NOT NULL DEFAULT 0, slow INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (hour, grp))').run();
   await DB.prepare("CREATE TABLE IF NOT EXISTS cp_errors (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')), path TEXT, status INTEGER, ms INTEGER, detail TEXT)").run();
+  // each hospital's phone-app icon (square PNG made from its logo in the owner app)
+  const tc = (await DB.prepare('PRAGMA table_info(cp_tenants)').all()).results.map((c) => c.name);
+  if (!tc.includes('icon')) await DB.prepare('ALTER TABLE cp_tenants ADD COLUMN icon TEXT').run();
   READY = true;
 }
 const kvGet = async (DB, k) => { const r = await DB.prepare('SELECT v FROM cp_kv WHERE k=?').bind(k).first(); try { return r ? JSON.parse(r.v) : null; } catch (e) { return null; } };
@@ -783,7 +786,7 @@ async function ownerHandle(req, env, p, m, url) {
   if (p === 'owner/backup/download' && m === 'GET') {
     if (!env.BK) return E('Backups are not set up here.', 503);
     const code = clean(url.searchParams.get('code'), 24).toLowerCase(), at = clean(url.searchParams.get('at'), 30) || now();
-    const t = await DB.prepare('SELECT * FROM cp_tenants WHERE code=?').bind(code).first(); if (!t) return E('No such hospital.', 404);
+    const t = await DB.prepare('SELECT code, name, logo, prefix, active, created_at, (icon IS NOT NULL) has_icon FROM cp_tenants WHERE code=?').bind(code).first(); if (!t) return E('No such hospital.', 404);
     // the state of every record as it was at that moment: its newest version saved on or before the time
     const rows = (await env.BK.prepare('SELECT b.col, b.id, b.data, b.deleted, b.updated_at, b.updated_by FROM bk_docs b JOIN (SELECT col, id, MAX(seq) ms FROM bk_docs WHERE tenant=?1 AND updated_at <= ?2 GROUP BY col, id) x ON x.col=b.col AND x.id=b.id AND x.ms=b.seq WHERE b.tenant=?1').bind(code, at).all()).results.filter((r) => !r.deleted);
     const us = await env.BK.prepare("SELECT data FROM bk_snap WHERE tenant=? AND kind='users' AND at <= ? ORDER BY at DESC LIMIT 1").bind(code, at).first();
@@ -799,7 +802,7 @@ async function ownerHandle(req, env, p, m, url) {
     await DB.prepare('DELETE FROM cp_osess WHERE token<>?').bind(tok).run(); return J({ ok: true });
   }
   if (p === 'owner/hospitals' && m === 'GET') {
-    const ts = (await DB.prepare('SELECT * FROM cp_tenants ORDER BY created_at').all()).results, out = [];
+    const ts = (await DB.prepare('SELECT code, name, logo, prefix, active, created_at, (icon IS NOT NULL) has_icon FROM cp_tenants ORDER BY created_at').all()).results, out = [];
     for (const t of ts) {
       const d = scoped(DB, t.prefix);
       const c = await d.prepare('SELECT (SELECT COUNT(*) FROM users WHERE active=1) users, (SELECT COUNT(*) FROM docs WHERE deleted=0) records, (SELECT MAX(updated_at) FROM docs) last, (SELECT COUNT(*) FROM files) files').first();
@@ -807,7 +810,7 @@ async function ownerHandle(req, env, p, m, url) {
       const mf = new Set((await d.prepare("SELECT k, v FROM meta WHERE k LIKE 'mfa:%'").all()).results.filter((r) => { try { return JSON.parse(r.v).on; } catch (e) { return false; } }).map((r) => r.k.slice(4)));
       const req2 = (await d.prepare("SELECT v FROM meta WHERE k='cfg:mfa_admin'").first());
       const ses = await d.prepare('SELECT COUNT(*) n FROM sessions WHERE expires > ?').bind(Date.now()).first();
-      out.push({ ...brandOf(t), created_at: t.created_at, ...c, admins: admins.map((a) => ({ ...a, mfa: mf.has(a.id) })), mfa_admin: !!(req2 && req2.v === '1'), sessions: ses.n });
+      out.push({ ...brandOf(t), has_icon: !!t.has_icon, created_at: t.created_at, ...c, admins: admins.map((a) => ({ ...a, mfa: mf.has(a.id) })), mfa_admin: !!(req2 && req2.v === '1'), sessions: ses.n });
     }
     return J({ hospitals: out });
   }
@@ -827,11 +830,16 @@ async function ownerHandle(req, env, p, m, url) {
       await audit({ DB: d }, null, 'hospital.create', null, null, `Created by Nexora Digital: ${name}`);
       return J({ ok: true, code, username: clean(b.admin_username, 40).toLowerCase(), password: r.password });
     }
-    const t = await DB.prepare('SELECT * FROM cp_tenants WHERE code=?').bind(code).first(); if (!t) return E('No such hospital.', 404);
+    const t = await DB.prepare('SELECT code, name, logo, prefix, active, created_at, (icon IS NOT NULL) has_icon FROM cp_tenants WHERE code=?').bind(code).first(); if (!t) return E('No such hospital.', 404);
     const d = scoped(DB, t.prefix);
     if (b.action === 'edit') {
       const name = clean(b.name, 90) || t.name; if (!validLogo(b.logo)) return E('Logo must be a PNG, JPG or WebP picture.');
       await DB.prepare('UPDATE cp_tenants SET name=?, logo=? WHERE code=?').bind(name, b.logo === undefined ? t.logo : b.logo || null, code).run();
+      return J({ ok: true });
+    }
+    if (b.action === 'icon') {
+      if (typeof b.icon !== 'string' || b.icon.length > 600000 || !/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(b.icon)) return E('Icon must be a PNG picture.');
+      await DB.prepare('UPDATE cp_tenants SET icon=? WHERE code=?').bind(b.icon, code).run();
       return J({ ok: true });
     }
     if (b.action === 'pause' || b.action === 'resume') {
@@ -886,8 +894,22 @@ async function route(req, env) {
     return r;
   }
   const code = (req.headers.get('x-cp-h') || url.searchParams.get('h') || getCookie(req, 'cp_h') || 'main').toLowerCase().slice(0, 24);
-  const t = await env.DB.prepare('SELECT * FROM cp_tenants WHERE code=?').bind(code).first();
+  const t = await env.DB.prepare('SELECT code, name, logo, prefix, active, created_at, (icon IS NOT NULL) has_icon FROM cp_tenants WHERE code=?').bind(code).first();
   if (p === 'brand') return t ? J(brandOf(t)) : E('No hospital with that code.', 404);
+  // installed phone app: each hospital gets its own name, icon and start page
+  if (p === 'manifest' && m === 'GET') {
+    const c = t ? t.code : 'main', nm = t ? t.name : 'CarePoint', ic = t && t.has_icon ? '/api/icon?h=' + c : '/icon-512.png';
+    const short = nm.length <= 14 ? nm : nm.replace(/\b(hospital|clinic|medical|centre|center|mission|private|general)\b/gi, '').replace(/\s+/g, ' ').trim().slice(0, 14) || nm.slice(0, 14);
+    return new Response(JSON.stringify({ id: '/h/' + c, name: nm + ' · CarePoint', short_name: short, description: nm + ' hospital administration', start_url: '/h/' + c, scope: '/', display: 'standalone', background_color: '#ffffff', theme_color: '#0f5c5c',
+      icons: [{ src: ic, sizes: '512x512', type: 'image/png' }, { src: ic, sizes: '192x192', type: 'image/png' }, { src: ic, sizes: '512x512', type: 'image/png', purpose: 'maskable' }] }), { headers: { 'content-type': 'application/manifest+json', 'cache-control': 'public, max-age=300' } });
+  }
+  if (p === 'icon' && m === 'GET') {
+    const r = t && t.has_icon ? await env.DB.prepare('SELECT icon FROM cp_tenants WHERE code=?').bind(t.code).first() : null;
+    const mt = r && /^data:image\/png;base64,(.+)$/.exec(r.icon || '');
+    if (!mt) return Response.redirect(new URL('/icon-512.png', url).href, 302);
+    const bin = atob(mt[1]), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    return new Response(u8, { headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=300' } });
+  }
   if (!t) return E('No hospital with that code. Check the link you were given.', 404);
   if (!t.active) return E('This hospital’s CarePoint account is paused. Please contact Nexora Digital.', 423);
   const LOG = {};

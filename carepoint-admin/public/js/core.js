@@ -25,7 +25,7 @@ const label = (s) => String(s || '').replace(/_/g, ' ').replace(/^./, (c) => c.t
 
 /* ---------------- API ---------------- */
 // which hospital this device is using: from the link (?h=code), then the last one used
-const HCODE = (() => { let q = ''; try { q = (new URLSearchParams(location.search).get('h') || '').toLowerCase().replace(/[^a-z0-9]/g, ''); if (q) localStorage.setItem('cp_h', q); return q || localStorage.getItem('cp_h') || 'main'; } catch (e) { return q || 'main'; } })();
+const HCODE = (() => { let q = ''; try { q = ((/^\/h\/([^/?#]+)/.exec(location.pathname) || [])[1] || new URLSearchParams(location.search).get('h') || '').toLowerCase().replace(/[^a-z0-9]/g, ''); if (q) localStorage.setItem('cp_h', q); return q || localStorage.getItem('cp_h') || 'main'; } catch (e) { return q || 'main'; } })();
 async function api(path, data, method) {
   const r = await fetch('/api/' + path, { method: method || (data ? 'POST' : 'GET'), credentials: 'same-origin', headers: data ? { 'content-type': 'application/json', 'x-cp-h': HCODE } : { 'x-cp-h': HCODE }, body: data ? JSON.stringify(data) : undefined });
   let j = {}; try { j = await r.json(); } catch (e) {}
