@@ -16,7 +16,10 @@ export async function onRequest({ request, env, params }) {
   const url = new URL(request.url);
   let t = null;
   try { t = code ? await env.DB.prepare('SELECT code, name, (icon IS NOT NULL) has_icon FROM cp_tenants WHERE code=?').bind(code).first() : null; }
-  catch (e) { t = code ? await env.DB.prepare('SELECT code, name, 0 has_icon FROM cp_tenants WHERE code=?').bind(code).first() : null; }
+  catch (e) {
+    try { t = code ? await env.DB.prepare('SELECT code, name, 0 has_icon FROM cp_tenants WHERE code=?').bind(code).first() : null; }
+    catch (e2) { return Response.redirect(new URL('/?h=' + code, url).href, 302); } // hospital list not set up yet: open the normal page
+  }
   if (!t) return new Response('No hospital with that link. Please check the link you were sent.', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8' } });
   const page = await env.ASSETS.fetch(new URL('/', url));
   const html = brandPage(await page.text(), t);

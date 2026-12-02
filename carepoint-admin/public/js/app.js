@@ -300,10 +300,23 @@ const isStandalone = () => matchMedia('(display-mode: standalone)').matches || n
 addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); INSTALL = e; $$('[data-install]').forEach((b) => (b.hidden = false)); });
 addEventListener('appinstalled', () => { INSTALL = null; $$('[data-install]').forEach((b) => (b.hidden = true)); toast('CarePoint Admin is installed. Open it from your home screen or apps.'); });
 function installBtn(cls) { return isStandalone() ? '' : `<button type="button" class="btn ${cls || 'ghost'}" data-install ${INSTALL || /iphone|ipad|ipod/i.test(navigator.userAgent) ? '' : 'hidden'}>Install app</button>`; }
+// install steps for phones where the browser does not offer its own install window
+function installHelp() {
+  const ua = navigator.userAgent, ios = /iphone|ipad|ipod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1), sam = /SamsungBrowser/i.test(ua), android = /android/i.test(ua);
+  const steps = ios ? '<li>Open this page in <b>Safari</b>.</li><li>Tap the <b>Share</b> button (square with an arrow).</li><li>Choose <b>Add to Home Screen</b>, then <b>Add</b>.</li>'
+    : sam ? '<li>Tap the menu <b>≡</b> at the bottom right.</li><li>Choose <b>Add page to</b>, then <b>Home screen</b>.</li>'
+    : android ? '<li>Open this page in <b>Chrome</b>.</li><li>Tap the menu <b>⋮</b> at the top right.</li><li>Choose <b>Install app</b>, or <b>Add to Home screen</b> then <b>Install</b>.</li>'
+    : '<li>In Chrome or Edge, click the install icon at the right end of the address bar.</li><li>Or open the browser menu and choose <b>Install CarePoint</b>.</li>';
+  sheet('Install CarePoint', `<ol class="list">${steps}</ol><p class="muted">“Add to Home Screen” is fine too: CarePoint then opens full screen like an app, with your hospital’s name and logo, and works without network.</p><p class="muted sm">Already added? Look for it on your home screen or in your apps.</p>`);
+}
 document.addEventListener('click', async (e) => {
   if (!e.target.closest('[data-install]')) return;
-  if (INSTALL) { INSTALL.prompt(); try { await INSTALL.userChoice; } catch (x) {} INSTALL = null; return; }
-  sheet('Install CarePoint Admin', '<ol class="list"><li>Open this page in <b>Safari</b>.</li><li>Tap the <b>Share</b> button (square with an arrow).</li><li>Choose <b>Add to Home Screen</b>, then <b>Add</b>.</li></ol><p class="muted">It then opens full screen like an app and works without network.</p>');
+  const ev = INSTALL; INSTALL = null;
+  if (ev) {
+    try { await ev.prompt(); const c = await ev.userChoice; if (c && c.outcome === 'accepted') return; } catch (x) { return installHelp(); }
+    return;
+  }
+  installHelp();
 });
 
 /* ---------------- sign in and start ---------------- */
