@@ -128,6 +128,9 @@ function syncBadge() {
 /* ---------------- defaults ---------------- */
 const CROSS = '<svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="11" fill="#0f5c5c"/><path d="M17 9h6v8h8v6h-8v8h-6v-8H9v-6h8z" fill="#fff"/></svg>';
 const brandMark = () => (APP.brand && APP.brand.logo ? `<img class="logo" src="${esc(APP.brand.logo)}" alt="${esc(APP.brand.name)} logo">` : CROSS);
+// CarePoint support contacts (emails forward to the CarePoint team)
+const SUPPORT_EMAIL = 'support@carepointzw.app', INFO_EMAIL = 'info@carepointzw.app';
+const supportLink = (e) => `<a href="mailto:${e || SUPPORT_EMAIL}">${e || SUPPORT_EMAIL}</a>`;
 const DEFAULT_SETTINGS = {
   hospital: 'Our Hospital', currency_symbol: '$',
   departments: ['OPD', 'Theatre', 'Maternity Ward', 'Male Ward', 'Female Ward', 'Paediatric Ward', 'Casualty', 'Pharmacy', 'Administration', 'Kitchen'],

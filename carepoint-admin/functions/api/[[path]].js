@@ -911,7 +911,7 @@ async function route(req, env) {
     return new Response(u8, { headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=300' } });
   }
   if (!t) return E('No hospital with that code. Check the link you were given.', 404);
-  if (!t.active) return E('This hospital’s CarePoint account is paused. Please contact Nexora Digital.', 423);
+  if (!t.active) return E('This hospital’s CarePoint account is paused. Please contact support@carepointzw.app.', 423);
   const LOG = {};
   let SUB = null;
   if (p === 'me') { try { const sb = await env.DB.prepare('SELECT s.status, s.renews_on, p.name plan FROM cp_subs s LEFT JOIN cp_plans p ON p.id=s.plan_id WHERE s.code=?').bind(t.code).first(); const iv = await env.DB.prepare("SELECT no, amount, due FROM cp_invoices WHERE code=? AND status='unpaid' ORDER BY due LIMIT 1").bind(t.code).first(); if (sb) SUB = { ...sb, invoice: iv || null }; } catch (e) {} }

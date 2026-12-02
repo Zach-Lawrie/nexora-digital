@@ -120,7 +120,7 @@ function dashboard(el) {
   if (APP.can('invoices')) tiles.push(['invoices', money(sum(APP.all('invoices').filter((v) => !['Paid', 'Cancelled'].includes(v.status)), (v) => Math.max(0, num(v.total) - num(v.paid)))), 'owed on patient invoices']);
   const subBad = APP.sub && APP.me.role === 'admin' && APP.sub.invoice && APP.sub.invoice.due < t;
   el.innerHTML = `<div class="welcome"><div><h2>Welcome back, ${esc(APP.me.name.split(' ')[0])}</h2><p class="muted">Here’s what’s happening at ${esc(APP.settings().hospital)} today.${APP.me.emp && !myAtt ? ' <a href="#/attendance">Sign in to the register</a>.' : ''}</p></div><span class="datechip">▦ ${new Date().toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}</span></div>
-    ${subBad ? `<div class="note bad">Your CarePoint subscription invoice ${esc(APP.sub.invoice.no)} (${money(APP.sub.invoice.amount)}) was due on ${fdate(APP.sub.invoice.due)}. Please contact Nexora Digital.</div>` : ''}
+    ${subBad ? `<div class="note bad">Your CarePoint subscription invoice ${esc(APP.sub.invoice.no)} (${money(APP.sub.invoice.amount)}) was due on ${fdate(APP.sub.invoice.due)}. For help, email ${supportLink(INFO_EMAIL)}.</div>` : ''}
     <div class="tiles">${tiles.map(([k, v, l, tone]) => `<a class="tile ${tone || ''}" href="#/${k}"><span class="ti ti-${tileColor(k)}">${tileIcon(k)}</span><span class="tv"><b>${v}</b><span>${esc(l)}</span></span>${spark(k)}</a>`).join('')}</div>
     ${APP.can('appts') || APP.me.role !== 'kiosk' ? `<div class="grid2">${APP.can('appts') ? todaysAppts() : ''}<div class="card"><div class="ch"><h3>Recent activity</h3><a class="sm" href="#/${APP.me.role === 'admin' ? 'audit' : 'daily'}">View all</a></div>${recentActivity()}</div></div><div class="mt"></div>` : ''}
     <div class="grid2"><div class="card"><h3>Alerts ${A.length ? `<span class="pill bad">${A.length}</span>` : ''}</h3>${A.length ? `<ul class="alerts">${A.slice(0, 40).map((a) => `<li class="${a.tone}"><a href="#/${a.k}">${esc(a.text)}</a></li>`).join('')}</ul>${A.length > 40 ? `<p class="muted sm">and ${A.length - 40} more</p>` : ''}` : '<div class="empty ok">All clear. Nothing needs your attention right now.</div>'}</div>
@@ -228,7 +228,8 @@ function settingsPage(el) {
     ${list('departments', 'Departments')}${list('aids', 'Medical aid societies')}${list('diagnoses', 'Diagnosis list', 'One per line. Staff can still type others.')}${list('areas', 'Areas / villages / suburbs patients come from')}${list('disciplines', 'Theatre disciplines')}${list('claim_errors', 'Claim error types')}${list('kiosk_reasons', 'Kiosk reasons (keep “Sold” first)')}
     <div class="fld third"><label>Urgent repair too long after (days)</label><input type="number" name="repair_days_urgent" value="${s.repair_days_urgent}"></div><div class="fld third"><label>Normal repair too long after (days)</label><input type="number" name="repair_days_normal" value="${s.repair_days_normal}"></div><div class="fld third"><label>Warn about expiry (days before)</label><input type="number" name="expiry_warn_days" value="${s.expiry_warn_days}"></div>
     <div class="fld half"><label>Warn before licence / insurance expiry (days)</label><input type="number" name="vehicle_warn_days" value="${s.vehicle_warn_days}"></div><div class="fld half"><label>Warn before service (days)</label><input type="number" name="service_warn_days" value="${s.service_warn_days}"></div>
-    <div class="actions"><span class="sp"></span><button class="btn">Save settings</button></div></form>`;
+    <div class="actions"><span class="sp"></span><button class="btn">Save settings</button></div></form>
+    <div class="card mt"><h3>Help and support</h3><p>Technical help, problems or questions about CarePoint: ${supportLink()}</p><p>Subscriptions, invoices and general enquiries: ${supportLink(INFO_EMAIL)}</p></div>`;
   $('#setF').onsubmit = (e) => {
     e.preventDefault(); const f = e.target, d = { id: 'main' };
     d.currency_symbol = f.elements.currency_symbol.value.trim();
@@ -345,7 +346,7 @@ async function start() {
 function loginView(app) {
   app.innerHTML = `<div class="auth"><div class="card"><div class="brand">${brandMark()}<div><b>${esc(APP.brand.name)}</b><span>CarePoint Admin</span></div></div>
     <form class="form" id="lf"><div class="fld full"><label>Username</label><input name="username" autocomplete="username" autocapitalize="none" required></div><div class="fld full"><label>Password</label><input type="password" name="password" autocomplete="current-password" required></div><p class="err"></p><button class="btn full">Sign in</button></form>
-    <p class="muted sm">Forgot your password? Ask the administrator to reset it.</p><p class="muted sm">Not ${esc(APP.brand.name)}? <a href="#" id="chH">Change hospital</a></p><div class="row gap" style="margin-top:10px">${installBtn()}</div></div></div>`;
+    <p class="muted sm">Forgot your password? Ask the administrator to reset it.</p><p class="muted sm">Need help with CarePoint? Email ${supportLink()}</p><p class="muted sm">Not ${esc(APP.brand.name)}? <a href="#" id="chH">Change hospital</a></p><div class="row gap" style="margin-top:10px">${installBtn()}</div></div></div>`;
   $('#chH').onclick = (e) => { e.preventDefault(); codeView(app); };
   $('#lf').onsubmit = async (e) => { e.preventDefault(); const f = e.target; try { const r = await api('login', { username: f.elements.username.value, password: f.elements.password.value }); if (r.mfa) return codeStep(app, r.ticket); location.reload(); } catch (x) { $('.err', f).textContent = x.message; } };
 }
@@ -390,7 +391,7 @@ function codeView(app, msg) {
   $('#hf').onsubmit = (e) => { e.preventDefault(); const v = e.target.elements.h.value.toLowerCase().replace(/[^a-z0-9]/g, ''); if (!v) return; try { localStorage.setItem('cp_h', v); } catch (x) {} location.href = '/?h=' + v; };
 }
 function pausedView(app) {
-  app.innerHTML = `<div class="auth"><div class="card"><div class="brand">${brandMark()}<div><b>${esc(APP.brand.name)}</b><span>CarePoint Admin</span></div></div><h2>Account paused</h2><p>This hospital’s CarePoint account is paused. Please contact Nexora Digital.</p><p class="muted sm"><a href="#" id="chH">Use a different hospital</a></p></div></div>`;
+  app.innerHTML = `<div class="auth"><div class="card"><div class="brand">${brandMark()}<div><b>${esc(APP.brand.name)}</b><span>CarePoint Admin</span></div></div><h2>Account paused</h2><p>This hospital’s CarePoint account is paused. Please contact CarePoint support at ${supportLink()}.</p><p class="muted sm"><a href="#" id="chH">Use a different hospital</a></p></div></div>`;
   $('#chH').onclick = (e) => { e.preventDefault(); codeView(app); };
 }
 function setupView(app) {
