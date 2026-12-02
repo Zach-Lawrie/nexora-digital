@@ -143,18 +143,20 @@ function cashFor(date) { return APP.all('cash').filter((c) => c.date === date); 
 function cashBalanceBefore(date) { return sum(APP.all('cash').filter((c) => c.date < date && c.method === 'Cash'), (c) => (c.kind === 'Income' ? 1 : -1) * num(c.amount)); }
 function cashChecks(rows) {
   const out = [];
-  rows.filter((c) => !c.ref).forEach((c) => out.push({ c, why: 'No receipt / voucher number' }));
-  Object.values(groupBy(rows.filter((c) => c.ref), (c) => c.kind + '|' + c.ref)).filter((a) => a.length > 1).forEach((a) => a.forEach((c) => out.push({ c, why: 'Receipt number used ' + a.length + ' times' })));
+  rows.filter((c) => !c.ref && !(typeof isSales === 'function' && isSales(c))).forEach((c) => out.push({ c, why: c.kind === 'Income' ? 'No receipt number' : (typeof isDeposit === 'function' && isDeposit(c)) ? 'No deposit slip number' : 'No invoice / voucher number' }));
+  Object.values(groupBy(rows.filter((c) => c.ref && !(typeof isSales === 'function' && isSales(c))), (c) => c.kind + '|' + c.ref)).filter((a) => a.length > 1).forEach((a) => a.forEach((c) => out.push({ c, why: 'Receipt number used ' + a.length + ' times' })));
   rows.filter((c) => num(c.amount) <= 0).forEach((c) => out.push({ c, why: 'Amount is zero or negative' }));
-  rows.filter((c) => c.kind === 'Expense' && num(c.amount) >= 500 && !c.approved_by).forEach((c) => out.push({ c, why: 'Large expense with no approval name' }));
+  rows.filter((c) => c.kind === 'Expense' && num(c.amount) >= 500 && !c.approved_by && !(typeof isDeposit === 'function' && isDeposit(c))).forEach((c) => out.push({ c, why: 'Large expense with no approval name' }));
   const days = [...new Set(rows.map((c) => c.date))];
   days.forEach((d) => {
+    // when the day's takings are entered as shift sales, theatre and kiosk money is already inside them
+    const shiftDay = typeof isSales === 'function' && APP.all('cash').some((c) => c.date === d && isSales(c));
     const kioskSales = sum(APP.all('moves').filter((m) => m.cat === 'kiosk' && m.date === d && m.type === 'handover'), 'amount');
     const kioskCash = sum(APP.all('cash').filter((c) => c.date === d && c.category === 'Kiosk' && c.kind === 'Income'), 'amount');
-    if (Math.abs(kioskSales - kioskCash) > 0.009) out.push({ c: { date: d, kind: 'Income', category: 'Kiosk', amount: kioskCash, description: `Kiosk handed over ${money(kioskSales)}, cash book shows ${money(kioskCash)}` }, why: 'Kiosk cash does not match' });
+    if (!shiftDay && Math.abs(kioskSales - kioskCash) > 0.009) out.push({ c: { date: d, kind: 'Income', category: 'Kiosk', amount: kioskCash, description: `Kiosk handed over ${money(kioskSales)}, cash book shows ${money(kioskCash)}` }, why: 'Kiosk cash does not match' });
     const thCash = sum(APP.all('theatres').flatMap((t) => [...(t.payments || []).filter((p) => p.date === d && (p.method || 'Cash') === 'Cash'), ...(t.date === d && num(t.paid) ? [{ amount: t.paid }] : [])]), 'amount');
     const thBook = sum(APP.all('cash').filter((c) => c.date === d && c.category === 'Theatre' && c.kind === 'Income' && c.method === 'Cash'), 'amount');
-    if (thCash && Math.abs(thCash - thBook) > 0.009) out.push({ c: { date: d, kind: 'Income', category: 'Theatre', amount: thBook, description: `Theatre payments ${money(thCash)}, cash book shows ${money(thBook)}` }, why: 'Theatre cash does not match' });
+    if (!shiftDay && thCash && Math.abs(thCash - thBook) > 0.009) out.push({ c: { date: d, kind: 'Income', category: 'Theatre', amount: thBook, description: `Theatre payments ${money(thCash)}, cash book shows ${money(thBook)}` }, why: 'Theatre cash does not match' });
     const close = APP.all('cashclose').find((x) => x.date === d);
     if (close) { const exp = cashBalanceBefore(d) + sum(cashFor(d).filter((c) => c.method === 'Cash'), (c) => (c.kind === 'Income' ? 1 : -1) * num(c.amount)); if (Math.abs(exp - num(close.counted)) > 0.009) out.push({ c: { date: d, kind: 'Close', category: 'Cash count', amount: close.counted, description: `Counted ${money(close.counted)}, book says ${money(exp)}` }, why: (num(close.counted) < exp ? 'Cash SHORT ' : 'Cash OVER ') + money(Math.abs(exp - num(close.counted))) }); }
   });

@@ -37,6 +37,7 @@ const COLS = {
   claims: { r: MONEY, w: MONEY },
   cash: { r: MONEY, w: MONEY },
   cashclose: { r: MONEY, w: MONEY },
+  petty: { r: MONEY, w: MONEY },
   assets: { r: ['admin', 'store', 'nic', 'accounts', 'transport'], w: ['admin', 'store'], strip: { cost: MONEY } },
   repairs: { r: ALL, w: ALL },
   vehicles: { r: ['admin', 'transport', 'accounts'], w: ['admin', 'transport'] },
