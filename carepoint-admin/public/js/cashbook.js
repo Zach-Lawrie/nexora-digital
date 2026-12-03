@@ -120,7 +120,11 @@ const RECEIPT = {
   titleOf: (c) => c.category + ' · ' + (c.payee || ''),
   attach: attachDocs, extra: filesCard,
 };
+// cashiers record money in and bank deposits only; other entries open read-only for them
+const cashierOnly = () => APP.me && APP.me.role === 'cashier';
+const cashierOK = (c) => !c || c.kind === 'Income' || isDeposit(c);
 function openEntry(c) {
+  if (cashierOnly() && !cashierOK(c)) return viewDoc(c.category === PETTY_T ? TRANSFER : PAYMENT, c);
   if (isSales(c)) return salesForm(c.date);
   if (isDeposit(c)) return editDoc(DEPOSITF, { ...c, shift: shiftOf(c), for_date: c.for_date || c.date });
   if (c.category === PETTY_T) return editDoc(TRANSFER, c);
@@ -144,7 +148,7 @@ function cashBookPage(el) {
   const detIn = (c) => `<b>${esc(c.category)}</b>${c.payee && !isSales(c) ? ' · ' + esc(c.payee) : ''}${c.payee_name ? ` <span class="muted sm">(${esc(c.payee_name)})</span>` : ''}<br><span class="muted sm">${esc([methodName(c.method, c), c.ref].filter(Boolean).join(' · '))}</span>${c.files_n ? ' 📎' : ''}`;
   const detOut = (c) => `<b>${esc(isDeposit(c) ? `Banked ${shiftOf(c).toLowerCase()} sales of ${fdate(c.for_date || c.date)}` : c.category === PETTY_T ? 'To petty cash' : c.payee || c.category)}</b><br><span class="muted sm">${esc([isDeposit(c) ? c.payee : c.category === PETTY_T ? '' : c.category, c.case, methodName(c.method, c), c.ref].filter(Boolean).join(' · '))}</span>${c.files_n ? ' 📎' : ''}`;
   el.innerHTML = `<div class="bar"><input type="search" placeholder="Search payee, invoice, details" value="${esc(st.q)}" data-q>${rangeBar(st)}<span class="sp"></span>
-      ${w ? '<button class="btn" id="cS">+ Day &amp; night sales</button><button class="btn" id="cP">+ Payment</button><button class="btn ghost" id="cD">+ Bank deposit</button><button class="btn ghost" id="cT">+ To petty cash</button><button class="btn ghost" id="cR">+ Other money in</button><button class="btn ghost" id="cC">Count cash</button>' : ''}
+      ${w ? '<button class="btn" id="cS">+ Day &amp; night sales</button>' + (cashierOnly() ? '' : '<button class="btn" id="cP">+ Payment</button>') + '<button class="btn ghost" id="cD">+ Bank deposit</button>' + (cashierOnly() ? '' : '<button class="btn ghost" id="cT">+ To petty cash</button>') + '<button class="btn ghost" id="cR">+ Other money in</button><button class="btn ghost" id="cC">Count cash</button>' : ''}
       <button class="btn ghost" id="cPr">Print / PDF</button><button class="btn ghost" id="cX">Excel</button></div>
     <div id="cbBody">
     ${stats([[money(salesCash), 'USD cash sales'], [money(swUsd), 'Swipe Nostro (USD)'], [money(swZig), `Swipe ZiG (${fzig(swZigZ)})`], [money(ecoIn), 'EcoCash USD'], [money(ecoZig), `EcoCash ZiG (${fzig(ecoZigZ)})`], [money(paid), 'payments'], [money(bankedP), 'banked'], [money(toPetty), 'to petty cash'], [money(cashOnHand()), 'cash on hand now (book)'], [money(unbT), 'sales not yet banked', unb.some((u) => u.date < addDays(today(), -1)) ? 'alert' : unbT ? 'warn' : ''], [chk.length, 'things to check', chk.length ? 'alert' : '']])}

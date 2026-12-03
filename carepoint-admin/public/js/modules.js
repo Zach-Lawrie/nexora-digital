@@ -51,13 +51,17 @@ function crud(el, c) {
   $('[data-x]', el).onclick = () => downloadXlsx(c.title + ' ' + today(), [[c.title, rowsFor(c.xcols || colsOf(c), rows)]]);
   if (c.after) c.after(el, rows, st);
 }
+// receipts and photos: any record can keep pictures or PDFs (receipts, slips, forms) and share them
+const GEN_ATTACH = { label: 'Receipt or photo (take a picture or choose a file)', heading: 'Receipts and photos', button: 'Attach file', help: 'Kept with this record. Open the record later to view or share it.' };
+const attachOf = (c) => (c.attach === false ? null : c.attach || GEN_ATTACH);
+const withFiles = (html) => (/data-files/.test(html) ? html : html + '<div class="card mt" data-files></div>');
 function editDoc(c, r) {
-  const isNew = !r, canW = APP.can(c.col, true);
+  const isNew = !r, canW = APP.can(c.col, true), at = attachOf(c);
   if (!canW && !isNew) return viewDoc(c, r);
   const fields = typeof c.fields === 'function' ? c.fields(r) : c.fields;
   formSheet(isNew ? c.newTitle || 'Add ' + (c.one || 'record') : (c.titleOf ? c.titleOf(r) : 'Edit ' + (c.one || 'record')), fields, r || (c.defaults ? c.defaults() : {}), (d) => {
     if (c.check) c.check(d);
-    const fEl = c.attach && $('#sheet [data-newfile]'), file = fEl && fEl.files && fEl.files[0];
+    const fEl = at && $('#sheet [data-newfile]'), file = fEl && fEl.files && fEl.files[0];
     const saved = APP.save(c.col, c.prep ? c.prep(d) : d, c.noteOf ? c.noteOf(d) : '');
     if (file) attachAfterSave(c.col, saved, file);
     let shown = '';
@@ -65,12 +69,14 @@ function editDoc(c, r) {
     if (dv && ps && !inRange(ps, dv)) { ps.rg = monthOf(dv) === thisMonth() ? 'month' : monthOf(dv) === prevMonth(thisMonth()) ? 'last' : 'all'; shown = ` for ${fdate(dv)}. The list now shows ${ps.rg === 'month' ? 'this month' : ps.rg === 'last' ? 'last month' : 'all dates'} so you can see it`; }
     toast((isNew ? (c.one ? label(c.one) + ' added' : 'Saved') : 'Saved') + shown);
     if (c.afterSave) c.afterSave(saved, isNew);
-  }, { wide: c.wide, del: !isNew && (APP.me.role === 'admin' || (r.by === APP.me.id && Date.now() - new Date(r.at) < 864e5)) ? () => { APP.del(c.col, r.id); toast('Deleted'); } : null, extra: isNew ? (c.attach ? newFileHtml(c.attach) : '') : c.extra ? c.extra(r) : '' });
-  if (!isNew && c.attach) setTimeout(() => { const fb = $('#sheet [data-files]'); if (fb) filesBox(fb, c.col, r, canW, c.attach); }, 40);
+  }, { wide: c.wide, del: !isNew && (APP.me.role === 'admin' || (r.by === APP.me.id && Date.now() - new Date(r.at) < 864e5)) ? () => { APP.del(c.col, r.id); toast('Deleted'); } : null, extra: isNew ? (at ? newFileHtml(at) : '') : at ? withFiles(c.extra ? c.extra(r) : '') : c.extra ? c.extra(r) : '' });
+  if (!isNew && at) setTimeout(() => { const fb = $('#sheet [data-files]'); if (fb) filesBox(fb, c.col, r, canW, at); }, 40);
 }
 function viewDoc(c, r) {
   const fields = (typeof c.fields === 'function' ? c.fields(r) : c.fields).filter((f) => !f.hide && r[f.k] !== undefined && r[f.k] !== '');
+  const at = attachOf(c);
   sheet(c.titleOf ? c.titleOf(r) : label(c.one || 'record'), `<dl class="dl">${fields.map((f) => `<dt>${esc(f.label)}</dt><dd>${Array.isArray(r[f.k]) ? r[f.k].map((x) => esc(Object.values(x).join(' · '))).join('<br>') : esc(f.type === 'date' ? fdate(r[f.k]) : f.type === 'check' ? (r[f.k] ? 'Yes' : 'No') : f.opts && typeof optList(f.opts)[0]?.[0] !== 'undefined' && optList(f.opts).find((o) => String(o[0]) === String(r[f.k])) ? optList(f.opts).find((o) => String(o[0]) === String(r[f.k]))[1] : r[f.k])}</dd>`).join('')}</dl>${c.extra ? c.extra(r) : ''}`);
+  if (at) { const sh = $('#sheet .sb') || $('#sheet'); if (sh && !$('[data-files]', sh)) sh.insertAdjacentHTML('beforeend', '<div class="card mt" data-files></div>'); setTimeout(() => { const fb = $('#sheet [data-files]'); if (fb) filesBox(fb, c.col, r, false, at); }, 40); }
 }
 
 /* ---------------- THEATRES ---------------- */
@@ -467,7 +473,18 @@ async function shrinkImage(file) {
   const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.82));
   return new File([blob], file.name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' });
 }
+// large phone photos are made smaller before upload (still sharp enough to read a receipt)
+async function shrinkPhoto(file) {
+  if (!/^image\/(jpeg|png|webp|heic|heif)/i.test(file.type) || file.size < 1.5 * 1048576) return file;
+  try {
+    const bmp = await createImageBitmap(file), k = Math.min(1, 2000 / Math.max(bmp.width, bmp.height)), c = document.createElement('canvas');
+    c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k); c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.85));
+    return blob && blob.size < file.size ? new File([blob], (file.name || 'photo').replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' }) : file;
+  } catch (e) { return file; }
+}
 async function uploadFile(col, docId, file, onp) {
+  file = await shrinkPhoto(file);
   if (!navigator.onLine) throw new Error('Attaching files needs network. The record is saved; attach the file when you are online.');
   // the record must reach the server before a file can be attached to it; wait up to 30 seconds
   const pending = () => APP.outbox.some((o) => o.col === col && o.id === docId);
@@ -490,16 +507,28 @@ async function attachAfterSave(col, saved, file) {
   try { await uploadFile(col, saved.id, file); APP.save(col, { ...APP.get(col, saved.id), files_n: (APP.get(col, saved.id).files_n || 0) + 1 }); toast('Copy attached'); }
   catch (e) { toast(e.message + ' Open the record later to attach it.', true); }
 }
+// share a saved receipt or photo from the phone (WhatsApp, email…); falls back to saving it
+async function shareFile(f) {
+  const r = await fetch('/api/files/' + f.id, { credentials: 'same-origin' }); if (!r.ok) throw new Error('Could not open the file.');
+  const blob = await r.blob(), file = new File([blob], f.name || 'receipt', { type: f.mime || blob.type });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], title: f.name }); } catch (e) { if (e.name !== 'AbortError') throw e; } return; }
+  const u = URL.createObjectURL(blob), a = document.createElement('a'); a.href = u; a.download = f.name || 'receipt'; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000);
+  toast('Saved to this device. Share it from your downloads.');
+}
 async function filesBox(box, col, doc, canW, a) {
-  a = a || { heading: 'Scanned copies', button: 'Attach scan or photo' };
+  a = a || GEN_ATTACH;
   box.innerHTML = '<p class="muted sm">Loading attachments…</p>';
   let files = [];
   try { files = (await api(`files?col=${col}&doc=${encodeURIComponent(doc.id)}`)).files; } catch (e) { box.innerHTML = `<p class="muted sm">${navigator.onLine ? esc(e.message) : 'Attachments show when you are online.'}</p>`; return; }
-  box.innerHTML = `<h3>${esc(a.heading)}</h3>${files.length ? `<ul class="files">${files.map((f) => `<li><a href="/api/files/${f.id}" target="_blank" rel="noopener">${/^image\//.test(f.mime) ? '🖼' : '📄'} ${esc(f.name)}</a> <span class="muted sm">${fnum(f.size / 1024)} KB · ${fdate(f.at)} · ${esc(f.by_name || '')}</span>${canW && APP.me.role === 'admin' ? ` <button type="button" class="btn sm ghost danger" data-fdel="${f.id}">Remove</button>` : ''}</li>`).join('')}</ul>` : '<p class="muted sm">No copy attached yet.</p>'}
-    ${canW ? `<label class="btn sm ghost upl">${esc(a.button)}<input type="file" accept="application/pdf,image/*" ${col === 'licences' ? 'capture="environment"' : ''} hidden></label> <span class="muted sm" data-prog></span>` : ''}`;
-  const inp = $('input[type=file]', box);
-  if (inp) inp.onchange = async () => { const f = inp.files[0]; if (!f) return; const pr = $('[data-prog]', box); try { pr.textContent = 'Uploading…'; await uploadFile(col, doc.id, f, (p) => (pr.textContent = `Uploading ${p}%`)); toast('Copy attached'); APP.save(col, { ...APP.get(col, doc.id), files_n: files.length + 1 }); filesBox(box, col, doc, canW, a); } catch (e) { pr.textContent = ''; toast(e.message, true); } };
-  $$('[data-fdel]', box).forEach((b) => (b.onclick = () => confirmBox('Remove this scanned copy?', 'Remove', async () => { try { await api(`files/${b.dataset.fdel}/delete`, {}); APP.save(col, { ...APP.get(col, doc.id), files_n: Math.max(0, files.length - 1) }); filesBox(box, col, doc, canW, a); } catch (e) { toast(e.message, true); } })));
+  const img = (f) => /^image\//.test(f.mime);
+  box.innerHTML = `<h3>${esc(a.heading)}</h3>${files.length ? `<ul class="files">${files.map((f) => `<li style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:6px 0">
+      <a href="/api/files/${f.id}" target="_blank" rel="noopener">${img(f) ? `<img src="/api/files/${f.id}" alt="" loading="lazy" style="width:56px;height:56px;object-fit:cover;border-radius:8px;border:1px solid var(--line);vertical-align:middle">` : '<span style="font-size:28px">📄</span>'}</a>
+      <span style="flex:1;min-width:140px"><a href="/api/files/${f.id}" target="_blank" rel="noopener">${esc(f.name)}</a><br><span class="muted sm">${fnum(f.size / 1024)} KB · ${fdate(f.at)} ${esc(f.by_name || '')}</span></span>
+      <button type="button" class="btn sm ghost" data-fshare="${f.id}">Share</button>${canW && APP.me.role === 'admin' ? `<button type="button" class="btn sm ghost danger" data-fdel="${f.id}">Remove</button>` : ''}</li>`).join('')}</ul>` : '<p class="muted sm">Nothing attached yet.</p>'}
+    ${canW ? `<div class="row gap wrap"><label class="btn sm upl">📷 Take photo<input type="file" accept="image/*" capture="environment" hidden data-up></label><label class="btn sm ghost upl">${esc(a.button || 'Attach file')}<input type="file" accept="application/pdf,image/*" hidden data-up></label><span class="muted sm" data-prog></span></div>` : ''}`;
+  $$('[data-up]', box).forEach((inp) => (inp.onchange = async () => { const f = inp.files[0]; if (!f) return; const pr = $('[data-prog]', box); try { pr.textContent = 'Uploading…'; await uploadFile(col, doc.id, f, (p) => (pr.textContent = `Uploading ${p}%`)); toast('Attached'); APP.save(col, { ...APP.get(col, doc.id), files_n: files.length + 1 }); filesBox(box, col, doc, canW, a); } catch (e) { pr.textContent = ''; toast(e.message, true); } }));
+  $$('[data-fshare]', box).forEach((b) => (b.onclick = async () => { const f = files.find((x) => x.id === b.dataset.fshare); b.disabled = true; try { await shareFile(f); } catch (e) { toast(e.message, true); } b.disabled = false; }));
+  $$('[data-fdel]', box).forEach((b) => (b.onclick = () => confirmBox('Remove this attachment?', 'Remove', async () => { try { await api(`files/${b.dataset.fdel}/delete`, {}); APP.save(col, { ...APP.get(col, doc.id), files_n: Math.max(0, files.length - 1) }); filesBox(box, col, doc, canW, a); } catch (e) { toast(e.message, true); } })));
 }
 const LICENCES = {
   key: 'licences', col: 'licences', title: 'Licences & compliance', one: 'licence', ph: 'Search licence, authority, number',

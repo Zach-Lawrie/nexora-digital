@@ -1,6 +1,6 @@
 /* CarePoint Admin: shell, routing, sign-in, dashboard, search, reports, settings. */
 'use strict';
-const STOCKERS = () => ['admin', 'store', 'nic', 'accounts', 'dept'].includes(APP.me.role);
+const STOCKERS = () => ['admin', 'store', 'nic', 'accounts', 'dept', 'lab', 'pharmacist', 'doctor'].includes(APP.me.role);
 const NAV = [
   ['Overview', [['dashboard', 'Dashboard', '◧', () => true], ['overview', 'Departments overview', '▦', () => APP.can('patients') && DEPT_ALL.includes(APP.me.role)], ['daily', 'Daily summary', '☀', () => APP.me.role !== 'kiosk'], ['insights', 'Insights', '✦', () => ['admin', 'accounts'].includes(APP.me.role)], ['search', 'Search', '⌕', () => true]]],
   ['Patients', [['register', 'Patient register', '☷', () => APP.can('register')], ['appts', 'Appointments', '▦', () => APP.can('appts')], ['invoices', 'Patient invoices', '₪', () => APP.can('invoices')]]],
@@ -10,8 +10,8 @@ const NAV = [
   ['Operations', [['licences', 'Licences & compliance', '✓', () => APP.can('licences')], ['assets', 'Assets', '◫', () => APP.can('assets')], ['repairs', 'Maintenance & repairs', '⚒', () => APP.can('repairs')], ['vehicles', 'Vehicles', '⛟', () => APP.can('vehicles')]]],
   ['People', [['messages', 'Messages', '✉', () => APP.can('messages')], ['approvals', 'Approvals', '✔', () => APP.can('approvals')], ['roster', 'Duty rosters', '▤', () => APP.can('rosters')], ['attendance', 'Attendance register', '◷', () => true], ['employees', 'Employees', '☺', () => APP.can('employees')], ['leave', 'Leave', '✈', () => APP.can('leave')]]],
   ['Management', [['meetings', 'Meetings & minutes', '❝', () => APP.can('meetings')], ['goals', 'Strategic plan', '◎', () => APP.can('goals')]]],
-  ['Health data', [['patients', 'Patients seen', '♥', () => APP.can('patients')], ['births', 'Deliveries', '✿', () => APP.can('births')], ['epi', 'Disease patterns', '∿', () => APP.can('patients') && APP.me.role !== 'dept']]],
-  ['Reports', [['reports', 'Monthly report', '▦', () => APP.me.role !== 'kiosk' && APP.me.role !== 'dept']]],
+  ['Health data', [['patients', 'Patients seen', '♥', () => APP.can('patients')], ['births', 'Deliveries', '✿', () => APP.can('births')], ['epi', 'Disease patterns', '∿', () => APP.can('patients') && !deptBound()]]],
+  ['Reports', [['reports', 'Monthly report', '▦', () => !['kiosk', 'reception', 'cashier', 'pharmacist'].includes(APP.me.role) && !deptBound()]]],
   ['Admin', [['settings', 'Settings', '⚙', () => APP.me.role === 'admin'], ['users', 'Users & logins', '⚿', () => APP.me.role === 'admin'], ['backup', 'Backup & restore', '⛁', () => APP.me.role === 'admin'], ['audit', 'Activity log', '☰', () => APP.me.role === 'admin'], ['integrations', 'Integrations', '⇆', () => APP.me.role === 'admin']]],
 ];
 const PAGES = {
@@ -80,8 +80,8 @@ APP.listeners.push(() => { if (APP.me && $('#main')) { const sig = JSON.stringif
 /* ---------------- dashboard ---------------- */
 function alertsList() {
   const A = [], s = APP.settings(), add = (tone, text, k) => A.push({ tone, text, k });
-  if (['admin', 'store', 'nic', 'kiosk'].includes(APP.me.role)) lowItems(APP.me.role === 'kiosk' ? ['kiosk'] : null).forEach((i) => add((balances()[i.id] || 0) <= 0 ? 'bad' : 'warn', `${i.name}: ${fnum(balances()[i.id])} ${i.unit || ''} left (minimum ${fnum(i.min)})`, i.cat === 'kiosk' ? 'kiosk' : ['drug', 'sundry'].includes(i.cat) ? 'medical' : i.cat === 'stationery' ? 'stationery' : i.cat === 'register' ? 'registers' : 'groceries'));
-  if (['admin', 'store', 'nic'].includes(APP.me.role)) expiring().slice(0, 8).forEach((x) => add(x.expired ? 'bad' : 'warn', `${x.item.name} batch ${x.m.batch || ''} ${x.expired ? 'EXPIRED' : 'expires'} ${fdate(x.m.expiry)}`, 'medical'));
+  if (['admin', 'store', 'nic', 'kiosk', 'pharmacist'].includes(APP.me.role)) lowItems(APP.me.role === 'kiosk' ? ['kiosk'] : null).forEach((i) => add((balances()[i.id] || 0) <= 0 ? 'bad' : 'warn', `${i.name}: ${fnum(balances()[i.id])} ${i.unit || ''} left (minimum ${fnum(i.min)})`, i.cat === 'kiosk' ? 'kiosk' : ['drug', 'sundry'].includes(i.cat) ? 'medical' : i.cat === 'stationery' ? 'stationery' : i.cat === 'register' ? 'registers' : 'groceries'));
+  if (['admin', 'store', 'nic', 'pharmacist'].includes(APP.me.role)) expiring().slice(0, 8).forEach((x) => add(x.expired ? 'bad' : 'warn', `${x.item.name} batch ${x.m.batch || ''} ${x.expired ? 'EXPIRED' : 'expires'} ${fdate(x.m.expiry)}`, 'medical'));
   if (APP.can('licences')) APP.all('licences').filter(licDue).forEach((l) => { const d = licDays(l); add(d == null || d <= 30 ? 'bad' : 'warn', d == null ? `${l.name} (${l.body || ''}) has no expiry date recorded` : d < 0 ? `LICENCE EXPIRED: ${l.name} (${l.body || ''}) expired ${fdate(l.expiry)}. Renew now to avoid penalties or closure.` : `Licence ${l.status === 'Renewal in progress' ? 'being renewed' : 'expiring'}: ${l.name} (${l.body || ''}) expires in ${d} days, ${fdate(l.expiry)}${l.responsible ? ' · ' + l.responsible : ''}`, 'licences'); });
   if (APP.can('requests')) APP.all('requests').filter((r) => r.status === 'pending').forEach((r) => add('info', `${r.dept} is waiting for approval of ${r.lines.length} item${r.lines.length > 1 ? 's' : ''}`, 'requests'));
   if (APP.can('orders')) APP.all('orders').forEach((o) => { const st = orderStatus(o)[0]; if (['Late', 'Closed short'].includes(st)) orderLines(o).filter((l) => l.outstanding).forEach((l) => add('bad', `You ordered ${fnum(l.qty)} ${itemName(l.item)}, only ${fnum(l.received)} received, ${fnum(l.outstanding)} missing (${nameOf('suppliers', o.supplier)})`, 'orders')); });
@@ -96,13 +96,13 @@ function alertsList() {
   if (APP.can('cash')) cashChecks(APP.all('cash').filter((c) => c.date >= addDays(today(), -7))).slice(0, 6).forEach((x) => add('bad', `Cash book ${fdate(x.c.date)}: ${x.why}`, 'cash'));
   if (APP.can('counts') && APP.me.role !== 'kiosk') { const sh = APP.all('counts').filter((c) => c.month === thisMonth() && num(c.diff) < 0); if (sh.length) add('bad', `${sh.length} item${sh.length > 1 ? 's' : ''} short on this month's physical counts`, 'misuse'); }
   if (APP.can('claims')) { const ce = APP.all('claims').filter((c) => c.error && monthOf(c.date) === thisMonth() && !['Paid'].includes(c.status)); if (ce.length) { const top = Object.entries(ce.flatMap((c) => (claimErrs(c).length ? claimErrs(c) : ['Other'])).reduce((o, e) => ((o[e] = (o[e] || 0) + 1), o), {})).sort((x, y) => y[1] - x[1])[0]; add('warn', `${ce.length} claim${ce.length > 1 ? 's' : ''} with errors this month (most common: ${top[0]})`, 'claims'); } }
-  if (APP.can('patients') && APP.me.role !== 'dept') outbreaks().forEach((o) => add('bad', `Possible outbreak: ${o.d}, ${o.now} cases this week (usually ${fnum(o.avg, 1)})`, 'epi'));
+  if (APP.can('patients') && !deptBound()) outbreaks().forEach((o) => add('bad', `Possible outbreak: ${o.d}, ${o.now} cases this week (usually ${fnum(o.avg, 1)})`, 'epi'));
   return A.sort((a, b) => ({ bad: 0, warn: 1, info: 2 }[a.tone] - { bad: 0, warn: 1, info: 2 }[b.tone]));
 }
 function dashboard(el) {
   const t = today(), A = alertsList();
   const tiles = [];
-  if (['admin', 'store', 'nic'].includes(APP.me.role)) tiles.push(['medical', lowItems().length, 'items low on stock', lowItems().length ? 'alert' : '']);
+  if (['admin', 'store', 'nic', 'pharmacist'].includes(APP.me.role)) tiles.push(['medical', lowItems().length, 'items low on stock', lowItems().length ? 'alert' : '']);
   if (APP.can('theatres')) tiles.push(['theatres', APP.all('theatres').filter((x) => x.date === t).length, "today's theatre cases"]);
   if (APP.can('claims')) { const cm = APP.all('claims').filter((x) => monthOf(x.date) === thisMonth()), ct = cm.filter((x) => x.date === t), ce = cm.filter((x) => x.error); tiles.push(['claims', cm.length, `claims this month · ${ct.length} today · ${ce.length} with errors`, ce.length ? 'alert' : '']); }
   if (APP.can('licences')) { const ls = APP.all('licences'); tiles.push(['licences', ls.filter(licDue).length, ls.length ? 'licences expiring or expired' : 'licences: add yours', ls.some((l) => licDays(l) != null && licDays(l) <= 30 && l.status !== 'Not needed any more') ? 'alert' : '']); }
@@ -208,7 +208,7 @@ function reportData(m) {
   if (APP.can('employees')) S.push({ t: 'Staff attendance & leave', cols: [{ h: 'Employee', x: (e) => e.name }, { h: 'Days present', x: (e) => APP.all('attendance').filter((a) => a.emp === e.id && inM(a.date)).length }, { h: 'Leave days this month', x: (e) => sum(APP.all('leave').filter((l) => l.emp === e.id && inM(l.from)), 'days') }, { h: 'Annual leave left', x: (e) => num(e.leave_days) - leaveTaken(e.id, 'Annual') }], rows: APP.all('employees').filter((e) => e.active !== false) });
   if (APP.can('meetings')) S.push({ t: 'Meetings & action points', cols: [{ h: 'Date', x: (r) => r.date }, { h: 'Meeting', x: (r) => r.title || r.type }, { h: 'Decisions', x: (r) => r.decisions }, { h: 'Open actions', x: (r) => (r.actions || []).filter((a) => !a.done).length }], rows: APP.all('meetings').filter((x) => inM(x.date)) });
   if (APP.can('goals')) S.push({ t: 'Strategic plan', cols: [{ h: 'Goal', x: (g) => g.goal }, { h: 'Responsible', x: (g) => g.owner }, { h: 'End', x: (g) => g.end }, { h: 'Progress %', x: (g) => num(g.progress) }, { h: 'Status', x: (g) => goalState(g)[0] }], rows: APP.all('goals') });
-  if (APP.can('patients') && APP.me.role !== 'dept') { const E = epiData(m); S.push({ t: 'Top 10 diseases', cols: [{ h: 'Disease', x: (r) => r.d }, { h: 'Cases', x: (r) => r.n }, { h: 'Last month', x: (r) => r.prev }, { h: 'Male', x: (r) => r.m }, { h: 'Female', x: (r) => r.f }, { h: 'Under 5', x: (r) => r.u5 }], rows: E.top.slice(0, 10), sum: `${E.ps.length} patients, ${E.births.length} deliveries (${E.births.filter((b) => /Caesarean/.test(b.mode)).length} C-sections), ${E.bb.filter((b) => b.outcome === 'Live birth').length} live births, ${E.bb.filter((b) => /stillbirth/.test(b.outcome)).length} stillbirths, ${E.deaths.length} deaths.` }); }
+  if (APP.can('patients') && !deptBound()) { const E = epiData(m); S.push({ t: 'Top 10 diseases', cols: [{ h: 'Disease', x: (r) => r.d }, { h: 'Cases', x: (r) => r.n }, { h: 'Last month', x: (r) => r.prev }, { h: 'Male', x: (r) => r.m }, { h: 'Female', x: (r) => r.f }, { h: 'Under 5', x: (r) => r.u5 }], rows: E.top.slice(0, 10), sum: `${E.ps.length} patients, ${E.births.length} deliveries (${E.births.filter((b) => /Caesarean/.test(b.mode)).length} C-sections), ${E.bb.filter((b) => b.outcome === 'Live birth').length} live births, ${E.bb.filter((b) => /stillbirth/.test(b.outcome)).length} stillbirths, ${E.deaths.length} deaths.` }); }
   return S;
 }
 function reportsPage(el) {
@@ -217,7 +217,7 @@ function reportsPage(el) {
   el.innerHTML = `<div class="bar"><input type="month" id="rm" value="${st.month}"><span class="sp"></span><button class="btn" id="rP">Print / save as PDF</button><button class="btn ghost" id="rX">Download Excel</button></div><h2>${esc(APP.settings().hospital)}: monthly report, ${monthName(st.month)}</h2>${html}`;
   $('#rm').onchange = (e) => { st.month = e.target.value; rerender(); };
   $('#rP').onclick = () => printArea('Monthly report ' + monthName(st.month), html);
-  $('#rX').onclick = () => downloadXlsx('Monthly report ' + st.month, [...S.map((s) => [s.t, [s.cols.map((c) => c.h), ...s.rows.map((r) => s.cols.map((c) => c.x(r)))]]), ...(APP.can('patients') && APP.me.role !== 'dept' ? epiSheets(st.month) : [])]);
+  $('#rX').onclick = () => downloadXlsx('Monthly report ' + st.month, [...S.map((s) => [s.t, [s.cols.map((c) => c.h), ...s.rows.map((r) => s.cols.map((c) => c.x(r)))]]), ...(APP.can('patients') && !deptBound() ? epiSheets(st.month) : [])]);
 }
 
 /* ---------------- settings, users, backup, audit, account ---------------- */
@@ -239,21 +239,51 @@ function settingsPage(el) {
     APP.save('settings', { ...(APP.get('settings', 'main') || {}), ...d }); toast('Settings saved'); shell();
   };
 }
+// what each role is for, in plain words (shown on the Users page)
+const ROLE_INFO = {
+  admin: 'Everything: staff logins, settings, money, reports and backups.',
+  nic: 'Patients, appointments, duty rosters, staff records, leave, meetings and ward stock.',
+  doctor: 'Patients in every department, the patient register and history, appointments, deliveries, theatre cases and stock requests. No money.',
+  reception: 'Registers patients, books appointments, records visits, makes patient invoices and gives patients portal access.',
+  records: 'Patient register, appointments, deliveries, theatre records, patient invoices and patient messages.',
+  pharmacist: 'Drugs and stock with prices, issuing to departments, stock counts, department requests and expiry alerts.',
+  lab: 'Their own department only (for example Laboratory or Radiology): its patients, appointments, stock requests and use.',
+  dept: 'Their own department only: its patients, appointments, stock requests and use.',
+  cashier: 'Shift sales, money received, bank deposits, cash counts and patient invoice payments. Can read the cash book but not record payments out.',
+  accounts: 'Cash book, petty cash, medical aid claims, patient invoices, theatre payments and approvals.',
+  store: 'Stock, suppliers, procurement, stock counts and assets.',
+  kiosk: 'Kiosk stock and sales only.',
+  transport: 'Vehicles, fuel and trips.',
+};
+const needsDept = (r) => DEPT_ROLES.includes(r);
+const accessPill = (a) => { const st = (a && a.status) || 'active'; const t = { active: ['Approved', 'ok'], pending: ['Waiting for access key', 'warn'], issued: ['Key sent, not entered yet', 'info'], expired: ['Key ran out', 'bad'], paused: ['Paused', 'bad'] }[st] || [st, '']; return pill(t[0], t[1]) + (st === 'active' && a && a.expires ? `<br><span class="muted sm">until ${fdate(a.expires.slice(0, 10))}</span>` : ''); };
+// a personal sign-in link for this hospital, with the username filled in
+const signinLink = (username) => location.origin + '/h/' + encodeURIComponent((APP.brand && APP.brand.code) || HCODE || 'main') + '?u=' + encodeURIComponent(username);
+function loginShare(u, pw, pending) {
+  const hosp = (APP.brand && APP.brand.name) || 'the hospital', link = signinLink(u.username), role = APP.roles[u.role] || u.role;
+  const msg = `Hello ${u.name}, here is your CarePoint login for ${hosp} (${role}).\n\nOpen this link on your phone: ${link}\nUsername: ${u.username}\n` + (pw ? `Starting password: ${pw}\nYou will choose your own password the first time you sign in.\n` : `Use your own password. If you forgot it, ask the administrator to reset it.\n`) + (pending ? `\nAfter signing in you will be asked for an access key. You will get it separately.\n` : '') + `\nOn the sign-in page tap “Install app” to put CarePoint on your home screen.`;
+  const s = sheet('Sign-in link for ' + u.name, `<p>Send this to ${esc(u.name)}. The link opens ${esc(hosp)}’s CarePoint with their username already filled in.</p>
+    <div class="pw"><span>Link</span><b style="word-break:break-all">${esc(link)}</b><span>Username</span><b>${esc(u.username)}</b>${pw ? `<span>Password</span><b>${esc(pw)}</b>` : ''}<span>Role</span><b>${esc(role)}${u.dept ? ' · ' + esc(u.dept) : ''}</b></div>
+    <div class="row gap wrap mt"><button class="btn" data-a="copy">Copy message</button><a class="btn ghost" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(msg)}">Send on WhatsApp</a><button class="btn ghost" data-a="link">Copy link only</button></div>
+    ${pending ? '<div class="note mt">This login needs an <b>access key</b> from CarePoint before it can be used. The person can sign in, then enters the key. It now shows in CarePoint’s list of logins to approve.</div>' : ''}<p class="muted sm mt">${pw ? 'This password is only shown now. If it gets lost, use Reset password.' : ''}</p><div class="actions"><span class="sp"></span><button class="btn ghost" data-close>Done</button></div>`);
+  s.addEventListener('click', async (e) => { const a = e.target.closest('[data-a]'); if (!a) return; const t = a.dataset.a === 'copy' ? msg : link; try { await navigator.clipboard.writeText(t); toast(a.dataset.a === 'copy' ? 'Message copied' : 'Link copied'); } catch (x) { toast(t); } });
+}
 async function usersPage(el) {
   el.innerHTML = '<div class="empty">Loading…</div>';
   let users = [], req = false; try { const r = await api('users'); users = r.users; req = r.mfa_admin_required; } catch (e) { el.innerHTML = `<div class="empty">${esc(e.message)} Users can only be managed while online.</div>`; return; }
-  el.innerHTML = `<div class="note">Each person gets their own login. The role decides what they can see. Only <b>Administrator</b> and <b>Accounts & claims</b> see money (cash book, claims, theatre payments). Department staff only see their own department.</div>
+  el.innerHTML = `<div class="note">Each person gets their own login. The role decides what they can see. Only <b>Administrator</b> and <b>Accounts & claims</b> see all money (cash book, claims, theatre payments); <b>Cashiers</b> record money coming in. Department staff and lab technicians only see their own department. After you create a login you get a sign-in link to send to the person.</div>
     <div class="bar"><span class="sp"></span><button class="btn" id="uAdd">+ New login</button></div>
-    ${table([{ h: 'Name', f: (u) => `<b>${esc(u.name)}</b>${u.active ? '' : ' ' + pill('Disabled', 'bad')}<br><span class="muted sm">${esc(u.username)}</span>` }, { h: 'Role', f: (u) => esc(APP.roles[u.role]) + (u.dept ? `<br><span class="muted sm">${esc(u.dept)}</span>` : '') }, { h: 'Linked employee', f: (u) => esc(nameOf('employees', u.emp)) }, { h: 'Last sign-in', f: (u) => (u.last_login ? fdate(u.last_login) + ' ' + ftime(u.last_login) : pill(u.must_change ? 'Not signed in yet' : 'Never', 'warn')) }, { h: '2-step login', f: (u) => (u.mfa ? pill('On', 'ok') : u.role === 'admin' && req ? pill('Required, not set up', 'bad') : '<span class="muted">Off</span>') }], users, { click: (u) => userForm(u) })}
+    ${table([{ h: 'Name', f: (u) => `<b>${esc(u.name)}</b>${u.active ? '' : ' ' + pill('Disabled', 'bad')}<br><span class="muted sm">${esc(u.username)}</span>` }, { h: 'Role', f: (u) => esc(APP.roles[u.role]) + (u.dept ? `<br><span class="muted sm">${esc(u.dept)}</span>` : '') }, { h: 'Access', f: (u) => accessPill(u.access) }, { h: 'Linked employee', f: (u) => esc(nameOf('employees', u.emp)) }, { h: 'Last sign-in', f: (u) => (u.last_login ? fdate(u.last_login) + ' ' + ftime(u.last_login) : pill(u.must_change ? 'Not signed in yet' : 'Never', 'warn')) }, { h: '2-step login', f: (u) => (u.mfa ? pill('On', 'ok') : u.role === 'admin' && req ? pill('Required, not set up', 'bad') : '<span class="muted">Off</span>') }], users, { click: (u) => userForm(u) })}
     ${req ? '<p class="muted sm">2-step login is required for administrators at this hospital (set by Nexora Digital).</p>' : ''}
-    <h3 class="mt">What each role can do</h3>${table([{ h: 'Role', f: (r) => `<b>${esc(APP.roles[r])}</b>` }, { h: 'Can see', f: (r) => esc(Object.entries(APP.perms).filter(([c, p]) => p.r.includes(r) && c !== 'settings').map(([c]) => COLNAMES[c] || c).join(', ')) }], Object.keys(APP.roles))}`;
+    <h3 class="mt">What each role can do</h3>${table([{ h: 'Role', f: (r) => `<b>${esc(APP.roles[r])}</b>` }, { h: 'What they can do', f: (r) => esc(ROLE_INFO[r] || '') + `<br><span class="muted sm">Can open: ${esc(Object.entries(APP.perms).filter(([c, p]) => p.r.includes(r) && c !== 'settings').map(([c]) => COLNAMES[c] || c).join(', '))}</span>` }], Object.keys(APP.roles))}`;
   $('#uAdd').onclick = () => userForm(null);
   function userForm(u) {
-    formSheet(u ? u.name : 'New login', [{ k: 'name', label: 'Full name', req: true, half: true }, { k: 'username', label: 'Username (for signing in)', req: true, half: true, ro: !!u }, { k: 'role', label: 'Role', type: 'select', opts: Object.entries(APP.roles), req: true, half: true }, { k: 'dept', label: 'Department (for department staff)', type: 'select', opts: LOOK.dept, half: true }, { k: 'emp', label: 'Linked employee (for the attendance register)', type: 'select', opts: LOOK.employee, half: true }, ...(u ? [{ k: 'active', label: 'Login active', type: 'check', half: true }] : [{ k: 'password', label: 'Starting password (blank = make one)', half: true }])], u || { role: 'dept' }, (d) => {
-      api('users', { ...d, id: u && u.id }).then((r) => { if (r.password) showPw(d.username, r.password); else toast('Saved'); usersPage(el); }).catch((e) => toast(e.message, true));
-    }, { extra: u ? `<p class="row gap"><button type="button" class="btn sm ghost" id="uReset">Reset password</button>${u.mfa ? '<button type="button" class="btn sm ghost" id="uMfa">Reset 2-step login (lost phone)</button>' : ''}</p>` : '' });
+    formSheet(u ? u.name : 'New login', [{ k: 'name', label: 'Full name', req: true, half: true }, { k: 'username', label: 'Username (for signing in)', req: true, half: true, ro: !!u }, { k: 'role', label: 'Role', type: 'select', opts: Object.entries(APP.roles), req: true, half: true }, { k: 'dept', label: 'Department', type: 'select', opts: LOOK.dept, half: true, req: true, show: (d) => needsDept(d.role) || !!d.dept, help: 'Department staff and lab technicians only see this department.' }, { k: 'emp', label: 'Linked employee (for the attendance register)', type: 'select', opts: LOOK.employee, half: true }, ...(u ? [{ k: 'active', label: 'Login active', type: 'check', half: true }] : [{ k: 'password', label: 'Starting password (blank = make one)', half: true }])], u || { role: 'reception' }, (d) => {
+      api('users', { ...d, id: u && u.id }).then((r) => { usersPage(el); if (r.password) loginShare({ name: d.name, username: d.username, role: d.role, dept: d.dept }, r.password, r.access === 'pending'); else toast('Saved'); }).catch((e) => toast(e.message, true));
+    }, { extra: u ? `<p class="row gap"><button type="button" class="btn sm ghost" id="uLink">Send sign-in link</button><button type="button" class="btn sm ghost" id="uReset">Reset password</button>${u.mfa ? '<button type="button" class="btn sm ghost" id="uMfa">Reset 2-step login (lost phone)</button>' : ''}</p>` : '' });
     if (u && u.mfa) $('#uMfa').onclick = () => confirmBox(`Reset 2-step login for ${esc(u.name)}? They will sign in with just their password and can set it up again on a new phone.`, 'Reset', () => api('users', { id: u.id, reset_mfa: true }).then(() => { toast('2-step login reset'); closeSheet(); usersPage(el); }).catch((e) => toast(e.message, true)));
-    if (u) $('#uReset').onclick = () => confirmBox(`Make a new password for ${esc(u.name)}? Their old one stops working.`, 'Reset', () => api('users', { id: u.id, reset: true }).then((r) => showPw(u.username, r.password)).catch((e) => toast(e.message, true)));
+    if (u) $('#uLink').onclick = () => loginShare(u, null, u.access && u.access.status !== 'active');
+    if (u) $('#uReset').onclick = () => confirmBox(`Make a new password for ${esc(u.name)}? Their old one stops working.`, 'Reset', () => api('users', { id: u.id, reset: true }).then((r) => loginShare(u, r.password)).catch((e) => toast(e.message, true)));
   }
   function showPw(user, pw) { sheet('Login details', `<p>Give these to the person. They must choose their own password the first time they sign in.</p><div class="pw"><span>Website</span><b>${esc(location.host)}</b><span>Username</span><b>${esc(user)}</b><span>Password</span><b>${esc(pw)}</b></div><div class="actions"><span class="sp"></span><button class="btn" data-close>Done</button></div>`); }
 }
@@ -300,6 +330,21 @@ const isStandalone = () => matchMedia('(display-mode: standalone)').matches || n
 addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); INSTALL = e; $$('[data-install]').forEach((b) => (b.hidden = false)); });
 addEventListener('appinstalled', () => { INSTALL = null; $$('[data-install]').forEach((b) => (b.hidden = true)); toast('CarePoint Admin is installed. Open it from your home screen or apps.'); });
 function installBtn(cls) { return isStandalone() ? '' : `<button type="button" class="btn ${cls || 'ghost'}" data-install ${INSTALL || /iphone|ipad|ipod/i.test(navigator.userAgent) ? '' : 'hidden'}>Install app</button>`; }
+// a login the owner has not approved yet (or paused, or whose key ran out): sign in works, but only this screen shows
+function accessScreen(me) {
+  const st = me.access.status, u = me.user, hosp = (APP.brand && APP.brand.name) || 'your hospital';
+  const words = { pending: ['Get your access key', `Your login for ${hosp} is ready, but it needs an access key before you can start. Ask your administrator, or CarePoint support, for your key.`],
+    issued: ['Enter your access key', 'Your access key has been made. Enter it below to start using CarePoint.'],
+    expired: ['Your access key has run out', 'Ask your administrator or CarePoint support for a new key, then enter it below.'],
+    paused: ['Access paused', 'Your access to CarePoint is paused. Please contact your administrator or CarePoint support.'] }[st] || ['Get your access key', ''];
+  const ask = `Hello, I need a CarePoint access key. Name: ${u.name}. Username: ${u.username}. Hospital: ${hosp}.`;
+  $('#app').innerHTML = `<div class="auth"><div class="card"><h2>${esc(words[0])}</h2><p>${esc(words[1])}</p>
+    ${st === 'paused' ? '' : `<form class="form" id="akf"><div class="fld full"><label>Access key</label><input name="key" placeholder="CP-XXXX-XXXX" autocomplete="off" autocapitalize="characters" required style="font-size:18px;letter-spacing:.08em;text-transform:uppercase"></div><p class="err" id="akErr"></p><div class="actions"><button class="btn">Start using CarePoint</button></div></form>`}
+    <p class="muted sm mt">Signed in as <b>${esc(u.name)}</b> (${esc(u.username)}) · ${esc((me.roles || {})[u.role] || u.role)}</p>
+    <div class="row gap wrap"><a class="btn ghost sm" href="mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent('CarePoint access key')}&body=${encodeURIComponent(ask)}">Ask support by email</a><a class="btn ghost sm" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(ask)}">Ask on WhatsApp</a><button class="btn ghost sm" id="akOut">Sign out</button></div></div></div>`;
+  $('#akOut').onclick = async () => { try { await api('logout', {}); } catch (e) {} location.reload(); };
+  const f = $('#akf'); if (f) f.onsubmit = async (e) => { e.preventDefault(); const b = f.querySelector('button'); b.disabled = true; try { await api('access/redeem', { key: f.elements.key.value }); toast('Access granted'); location.reload(); } catch (x) { $('#akErr').textContent = x.message; b.disabled = false; } };
+}
 // install steps for phones where the browser does not offer its own install window
 function installHelp() {
   const ua = navigator.userAgent, ios = /iphone|ipad|ipod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1), sam = /SamsungBrowser/i.test(ua), android = /android/i.test(ua);
@@ -345,6 +390,7 @@ async function start() {
   if (me.user.must_change) { app.innerHTML = '<div class="auth"><div class="card" id="pwc"></div></div>'; passwordForm($('#pwc'), true); return; }
   APP.mfaOn = !!me.mfa_on; APP.sub = me.sub || null;
   if (me.must_mfa) { app.innerHTML = `<div class="auth"><div class="card"><h2>Set up 2-step login</h2><p>${esc(APP.brand.name)} requires administrators to use 2-step login. It takes about a minute.</p><div id="mfb"></div><p class="muted sm mt"><a href="#" id="mOut">Sign out</a></p></div></div>`; $('#mOut').onclick = async (e) => { e.preventDefault(); try { await api('logout', {}); } catch (x) {} location.reload(); }; mfaSetup($('#mfb')); return; }
+  if (me.access && me.access.status !== 'active') { accessScreen(me); return; }
   localStorage.setItem('cp_me_' + HCODE, JSON.stringify(me));
   if (me.hospital) { APP.brand = me.hospital; localStorage.setItem(bk, JSON.stringify(me.hospital)); }
   Object.assign(APP, { me: me.user, roles: me.roles, perms: me.perms, moneyOK: me.money, costOK: me.stockcost });
@@ -361,6 +407,7 @@ function loginView(app) {
     <form class="form" id="lf"><div class="fld full"><label>Username</label><input name="username" autocomplete="username" autocapitalize="none" required></div><div class="fld full"><label>Password</label><input type="password" name="password" autocomplete="current-password" required></div><p class="err"></p><button class="btn full">Sign in</button></form>
     <p class="muted sm">Forgot your password? Ask the administrator to reset it.</p><p class="muted sm">Need help with CarePoint? Email ${supportLink()}</p><p class="muted sm">Not ${esc(APP.brand.name)}? <a href="#" id="chH">Change hospital</a></p><div class="row gap" style="margin-top:10px">${installBtn()}</div></div></div>`;
   $('#chH').onclick = (e) => { e.preventDefault(); codeView(app); };
+  { const pu = (new URLSearchParams(location.search).get('u') || '').toLowerCase().replace(/[^a-z0-9._-]/g, '').slice(0, 40); const fu = $('#lf [name=username]'); if (pu && fu && !fu.value) { fu.value = pu; const fp = $('#lf [name=password]'); if (fp) setTimeout(() => fp.focus(), 50); } }
   $('#lf').onsubmit = async (e) => { e.preventDefault(); const f = e.target; try { const r = await api('login', { username: f.elements.username.value, password: f.elements.password.value }); if (r.mfa) return codeStep(app, r.ticket); location.reload(); } catch (x) { $('.err', f).textContent = x.message; } };
 }
 // second step of signing in: the 6-digit code from the authenticator app (or a backup code)

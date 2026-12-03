@@ -14,33 +14,39 @@ const now = () => new Date().toISOString();
 
 /* ---------------- roles and permissions ---------------- */
 const ROLES = {
-  admin: 'Administrator', nic: 'Nurse in charge', store: 'Storekeeper', kiosk: 'Kiosk attendant',
-  accounts: 'Accounts & claims', dept: 'Department staff', transport: 'Transport officer', records: 'Records clerk',
+  admin: 'Administrator', nic: 'Nurse in charge', doctor: 'Doctor', reception: 'Receptionist', records: 'Records clerk',
+  pharmacist: 'Pharmacist', lab: 'Lab technician', dept: 'Department staff', cashier: 'Cashier', accounts: 'Accounts & claims',
+  store: 'Storekeeper', kiosk: 'Kiosk attendant', transport: 'Transport officer',
 };
+// roles tied to one department (set on their login): they only see that department's patients and stock use
+const DEPT_ROLES = ['dept', 'lab'];
+const deptScope = (f) => Object.fromEntries(DEPT_ROLES.map((r) => [r, f]));
 const ALL = Object.keys(ROLES);
 const MONEY = ['admin', 'accounts'];
-const STOCKCOST = ['admin', 'store', 'accounts', 'kiosk'];
+const STOCKCOST = ['admin', 'store', 'accounts', 'kiosk', 'pharmacist'];
+// cashiers record money coming in and bank deposits; they can read the cash book but not record payments out
+const cashierEntry = (d) => d && (d.kind === 'Income' || /^Bank deposit/.test(d.category || ''));
 const isKiosk = (d) => d && (d.cat === 'kiosk');
 const ownDept = (d, u) => d && u.dept && d.dept === u.dept;
 const ownEmp = (d, u) => d && u.emp && d.emp === u.emp;
-const INBOX = ['admin', 'nic', 'records'];
+const INBOX = ['admin', 'nic', 'records', 'reception'];
 // a message is visible to its sender and to whoever it is addressed to (a person, a role, a department, everyone, or the patients inbox)
 const msgFor = (d, u) => d && (d.by === u.id || d.to === 'all' || d.to === 'user:' + u.id || d.to === 'role:' + u.role || (u.dept && d.to === 'dept:' + u.dept) || ((d.to === 'patients' || String(d.to || '').startsWith('patient:')) && INBOX.includes(u.role)));
 const ownApproval = (d, u) => d && d.by === u.id;
 // r/w: roles allowed. scope: per-role rule a document must pass. strip: field -> roles allowed to see it.
 const COLS = {
   settings: { r: ALL, w: ['admin'] },
-  items: { r: ALL, w: ['admin', 'store', 'kiosk'], wscope: { kiosk: isKiosk }, strip: { price: STOCKCOST, cost: STOCKCOST } },
-  moves: { r: ['admin', 'store', 'nic', 'accounts', 'kiosk', 'dept'], w: ['admin', 'store', 'kiosk', 'nic'], scope: { kiosk: isKiosk }, wscope: { kiosk: isKiosk, nic: (d) => d.type === 'out' }, strip: { unit_price: STOCKCOST, total: STOCKCOST, amount: STOCKCOST, patient: ['admin', 'store', 'nic', 'accounts', 'kiosk'], taken_by: ['admin', 'store', 'nic', 'accounts', 'kiosk'], received_by: ['admin', 'store', 'nic', 'accounts', 'kiosk'], note: ['admin', 'store', 'nic', 'accounts', 'kiosk'], invoice: ['admin', 'store', 'nic', 'accounts', 'kiosk'], batch: ['admin', 'store', 'nic', 'accounts', 'kiosk'] } },
-  counts: { r: ['admin', 'store', 'nic', 'accounts', 'kiosk'], w: ['admin', 'store', 'nic', 'kiosk'], scope: { kiosk: isKiosk }, wscope: { kiosk: isKiosk } },
-  suppliers: { r: ['admin', 'store', 'accounts', 'kiosk'], w: ['admin', 'store'] },
-  orders: { r: ['admin', 'store', 'accounts'], w: ['admin', 'store'] },
-  requests: { r: ['admin', 'store', 'nic', 'dept'], w: ['admin', 'store', 'nic', 'dept'], scope: { dept: ownDept }, wscope: { dept: (d, u) => ownDept(d, u) && ['pending', 'cancelled'].includes(d.status) } },
-  deptuse: { r: ['admin', 'store', 'nic', 'dept'], w: ['admin', 'nic', 'dept'], scope: { dept: ownDept }, wscope: { dept: ownDept } },
-  theatres: { r: ['admin', 'accounts', 'nic', 'records'], w: ['admin', 'accounts', 'nic', 'records'], strip: { paid: MONEY, claimed: MONEY, aid_paid: MONEY, admit_amount: MONEY, payments: MONEY } },
+  items: { r: ALL, w: ['admin', 'store', 'kiosk', 'pharmacist'], wscope: { kiosk: isKiosk }, strip: { price: STOCKCOST, cost: STOCKCOST } },
+  moves: { r: ['admin', 'store', 'nic', 'accounts', 'kiosk', 'dept', 'lab', 'pharmacist'], w: ['admin', 'store', 'kiosk', 'nic', 'pharmacist'], scope: { kiosk: isKiosk }, wscope: { kiosk: isKiosk, nic: (d) => d.type === 'out' }, strip: { unit_price: STOCKCOST, total: STOCKCOST, amount: STOCKCOST, patient: ['admin', 'store', 'nic', 'accounts', 'kiosk'], taken_by: ['admin', 'store', 'nic', 'accounts', 'kiosk'], received_by: ['admin', 'store', 'nic', 'accounts', 'kiosk'], note: ['admin', 'store', 'nic', 'accounts', 'kiosk'], invoice: ['admin', 'store', 'nic', 'accounts', 'kiosk'], batch: ['admin', 'store', 'nic', 'accounts', 'kiosk'] } },
+  counts: { r: ['admin', 'store', 'nic', 'accounts', 'kiosk', 'pharmacist'], w: ['admin', 'store', 'nic', 'kiosk', 'pharmacist'], scope: { kiosk: isKiosk }, wscope: { kiosk: isKiosk } },
+  suppliers: { r: ['admin', 'store', 'accounts', 'kiosk', 'pharmacist'], w: ['admin', 'store'] },
+  orders: { r: ['admin', 'store', 'accounts', 'pharmacist'], w: ['admin', 'store'] },
+  requests: { r: ['admin', 'store', 'nic', 'dept', 'lab', 'pharmacist', 'doctor'], w: ['admin', 'store', 'nic', 'dept', 'lab', 'pharmacist', 'doctor'], scope: deptScope(ownDept), wscope: { ...deptScope((d, u) => ownDept(d, u) && ['pending', 'cancelled'].includes(d.status)), doctor: (d) => d && ['pending', 'cancelled'].includes(d.status) } },
+  deptuse: { r: ['admin', 'store', 'nic', 'dept', 'lab', 'pharmacist', 'doctor'], w: ['admin', 'nic', 'dept', 'lab'], scope: deptScope(ownDept), wscope: deptScope(ownDept) },
+  theatres: { r: ['admin', 'accounts', 'nic', 'records', 'doctor'], w: ['admin', 'accounts', 'nic', 'records', 'doctor'], strip: { paid: MONEY, claimed: MONEY, aid_paid: MONEY, admit_amount: MONEY, payments: MONEY } },
   claims: { r: MONEY, w: MONEY },
-  cash: { r: MONEY, w: MONEY },
-  cashclose: { r: MONEY, w: MONEY },
+  cash: { r: [...MONEY, 'cashier'], w: [...MONEY, 'cashier'], wscope: { cashier: cashierEntry } },
+  cashclose: { r: [...MONEY, 'cashier'], w: [...MONEY, 'cashier'] },
   petty: { r: MONEY, w: MONEY },
   assets: { r: ['admin', 'store', 'nic', 'accounts', 'transport'], w: ['admin', 'store'], strip: { cost: MONEY } },
   repairs: { r: ALL, w: ALL },
@@ -52,15 +58,15 @@ const COLS = {
   attendance: { r: ALL, w: ALL, scope: Object.fromEntries(ALL.filter((r) => !['admin', 'nic'].includes(r)).map((r) => [r, ownEmp])), wscope: Object.fromEntries(ALL.filter((r) => !['admin', 'nic'].includes(r)).map((r) => [r, ownEmp])) },
   meetings: { r: ['admin', 'nic', 'accounts', 'store'], w: ['admin', 'nic'] },
   goals: { r: ['admin', 'nic'], w: ['admin'] },
-  patients: { r: ['admin', 'nic', 'records', 'accounts', 'dept'], w: ['admin', 'nic', 'records', 'dept'], scope: { dept: ownDept }, wscope: { dept: ownDept } },
-  births: { r: ['admin', 'nic', 'records', 'dept'], w: ['admin', 'nic', 'records', 'dept'] },
+  patients: { r: ['admin', 'nic', 'records', 'accounts', 'dept', 'lab', 'doctor', 'reception', 'pharmacist'], w: ['admin', 'nic', 'records', 'dept', 'lab', 'doctor', 'reception'], scope: deptScope(ownDept), wscope: deptScope(ownDept) },
+  births: { r: ['admin', 'nic', 'records', 'dept', 'doctor', 'reception'], w: ['admin', 'nic', 'records', 'dept', 'doctor'] },
   licences: { r: ['admin', 'nic', 'store', 'accounts'], w: ['admin'], strip: { cost: MONEY } },
-  register: { r: ['admin', 'nic', 'records', 'accounts', 'dept'], w: ['admin', 'nic', 'records'] },
-  appts: { r: ['admin', 'nic', 'records', 'accounts', 'dept'], w: ['admin', 'nic', 'records', 'dept'], scope: { dept: ownDept }, wscope: { dept: ownDept } },
-  invoices: { r: ['admin', 'accounts', 'records'], w: ['admin', 'accounts', 'records'] },
+  register: { r: ['admin', 'nic', 'records', 'accounts', 'dept', 'lab', 'doctor', 'reception', 'pharmacist', 'cashier'], w: ['admin', 'nic', 'records', 'reception', 'doctor'] },
+  appts: { r: ['admin', 'nic', 'records', 'accounts', 'dept', 'lab', 'doctor', 'reception'], w: ['admin', 'nic', 'records', 'dept', 'lab', 'doctor', 'reception'], scope: deptScope(ownDept), wscope: deptScope(ownDept) },
+  invoices: { r: ['admin', 'accounts', 'records', 'reception', 'cashier'], w: ['admin', 'accounts', 'records', 'reception', 'cashier'] },
   rosters: { r: ALL, w: ['admin', 'nic'] },
   messages: { r: ALL, w: ALL, scope: Object.fromEntries(ALL.map((r) => [r, msgFor])), wscope: Object.fromEntries(ALL.map((r) => [r, (d, u) => d && d.by === u.id])) },
-  approvals: { r: ['admin', 'accounts', 'nic', 'store', 'records'], w: ['admin', 'accounts', 'nic', 'store', 'records'], scope: { accounts: (d, u) => true, nic: ownApproval, store: ownApproval, records: ownApproval }, wscope: { accounts: (d, u) => ownApproval(d, u) && d.status === 'pending', nic: (d, u) => ownApproval(d, u) && d.status === 'pending', store: (d, u) => ownApproval(d, u) && d.status === 'pending', records: (d, u) => ownApproval(d, u) && d.status === 'pending' } },
+  approvals: { r: ['admin', 'accounts', 'nic', 'store', 'records', 'reception', 'cashier', 'pharmacist', 'doctor'], w: ['admin', 'accounts', 'nic', 'store', 'records', 'reception', 'cashier', 'pharmacist', 'doctor'], scope: { accounts: (d, u) => true, nic: ownApproval, store: ownApproval, records: ownApproval, reception: ownApproval, cashier: ownApproval, pharmacist: ownApproval, doctor: ownApproval }, wscope: { accounts: (d, u) => ownApproval(d, u) && d.status === 'pending', nic: (d, u) => ownApproval(d, u) && d.status === 'pending', store: (d, u) => ownApproval(d, u) && d.status === 'pending', records: (d, u) => ownApproval(d, u) && d.status === 'pending', ...Object.fromEntries(['reception', 'cashier', 'pharmacist', 'doctor'].map((r) => [r, (d, u) => ownApproval(d, u) && d.status === 'pending'])) } },
 };
 const canR = (col, u, d) => { const c = COLS[col]; if (!c || !c.r.includes(u.role)) return false; const f = c.scope && c.scope[u.role]; return !f || !d || f(d, u); };
 const canW = (col, u, d) => { const c = COLS[col]; if (!c || !c.w.includes(u.role)) return false; const f = (c.wscope && c.wscope[u.role]) || (c.scope && c.scope[u.role]); return !f || f(d, u); };
@@ -159,7 +165,7 @@ async function makeUser(env, b, by) {
   if (!/^[a-z0-9._-]{3,40}$/.test(username)) throw new Error('Username: 3 to 40 letters, numbers, dot or dash.');
   if (!name) throw new Error('Enter the person’s name.');
   if (!ROLES[role]) throw new Error('Choose a role.');
-  if (role === 'dept' && !clean(b.dept)) throw new Error('Department staff need a department.');
+  if (DEPT_ROLES.includes(role) && !clean(b.dept)) throw new Error(ROLES[role] + 's need a department.');
   const pw = b.password || rid(4);
   if (pw.length < 8) throw new Error('Password must be at least 8 characters.');
   const salt = rid(8), id = 'u' + rid(6);
@@ -168,6 +174,38 @@ async function makeUser(env, b, by) {
   await audit(env, by, 'user.create', 'users', id, `${username} (${role})`);
   return { id, password: pw };
 }
+
+/* ---------------- owner approval of logins (access keys) ----------------
+   A login made by a hospital administrator can sign in but cannot use the system until the owner
+   issues an access key and the person enters it. Logins with no row here (made before this, or by the
+   owner) count as approved. The owner can pause anyone; keys can run for a set number of days. */
+async function accessOf(DB, code, uid) {
+  const r = await DB.prepare('SELECT * FROM cp_access WHERE code=? AND uid=?').bind(code, uid).first();
+  if (!r) return { status: 'active', expires: null };
+  const st = r.status === 'active' && r.expires && r.expires < now() ? 'expired' : r.status;
+  return { status: st, expires: r.expires || null, days: r.days, issued: !!r.akey };
+}
+// logins per hospital: billable = active logins with approved, unexpired access
+async function userCounts(DB, h) {
+  const ac = Object.fromEntries((await DB.prepare('SELECT uid, status, expires FROM cp_access WHERE code=?').bind(h.code).all()).results.map((r) => [r.uid, r]));
+  const c = { total: 0, billable: 0, waiting: 0, paused: 0, disabled: 0 };
+  for (const x of (await scoped(DB, h.prefix).prepare('SELECT id, active FROM users').all()).results) {
+    const a = ac[x.id], st = !a ? 'active' : a.status === 'active' && a.expires && a.expires < now() ? 'expired' : a.status; c.total++;
+    if (!x.active) c.disabled++; else if (st === 'active') c.billable++; else if (st === 'paused') c.paused++; else c.waiting++;
+  }
+  return c;
+}
+/* email notifications to the owner (sent through the backup worker, which can send from carepointzw.app) */
+const OWNER_URL = 'https://carepointzw.app/owner';
+function notify(env, subject, text) {
+  if (!env.BACKUP) return;
+  const p = env.BACKUP.fetch('https://backup/notify', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ subject, text }) }).catch(() => {});
+  if (env.WAIT) env.WAIT(p);
+}
+const KEYCH = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const newKey = () => { const b = crypto.getRandomValues(new Uint8Array(8)); const c = [...b].map((x) => KEYCH[x % KEYCH.length]).join(''); return 'CP-' + c.slice(0, 4) + '-' + c.slice(4); };
+const normKey = (k) => String(k || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+const ACCESS_MSG = { pending: 'Your login is waiting for an access key.', issued: 'Enter your access key to start using CarePoint.', expired: 'Your access key has run out. Ask for a new one.', paused: 'Your access is paused. Please contact your administrator or support@carepointzw.app.' };
 
 /* ---------------- routes ---------------- */
 async function handle(req, env, H) {
@@ -312,8 +350,21 @@ async function handle(req, env, H) {
   const u = await currentUser(env, req);
   if (p === 'logout' && m === 'POST') { if (u) await env.DB.prepare('DELETE FROM sessions WHERE token=?').bind(u.token).run(); return J({ ok: true }, 200, { 'set-cookie': cookie('', 0) }); }
   if (!u) return E('Please sign in.', 401);
+  const ACC = await accessOf(env.DB, H.code, u.id);
+  if (ACC.status !== 'active' && !['me', 'password', 'access/redeem'].includes(p) && !p.startsWith('mfa/')) return J({ error: ACCESS_MSG[ACC.status] || 'No access yet.', access: ACC.status }, 403);
+  if (p === 'access/redeem' && m === 'POST') {
+    const b = await body(req); const r = await env.DB.prepare('SELECT * FROM cp_access WHERE code=? AND uid=?').bind(H.code, u.id).first();
+    if (!r || ACC.status === 'active') return J({ ok: true, access: ACC });
+    if (r.status === 'paused') return E(ACCESS_MSG.paused, 403);
+    if (r.fails >= 10) return E('Too many wrong keys. Ask for a new access key.', 429);
+    if (!r.akey || normKey(b && b.key) !== normKey(r.akey)) { await env.DB.prepare('UPDATE cp_access SET fails=fails+1 WHERE code=? AND uid=?').bind(H.code, u.id).run(); return E(r.akey ? 'That key is not right. Check it and try again.' : 'No access key has been made for you yet. Ask for one.', 400); }
+    const exp = r.days > 0 ? new Date(Date.now() + r.days * 864e5).toISOString() : null;
+    await env.DB.prepare("UPDATE cp_access SET status='active', akey=NULL, fails=0, expires=?, redeemed_at=? WHERE code=? AND uid=?").bind(exp, now(), H.code, u.id).run();
+    await audit(env, u, 'access.redeem', 'users', u.id, exp ? 'until ' + exp.slice(0, 10) : 'no end date');
+    return J({ ok: true, access: await accessOf(env.DB, H.code, u.id) });
+  }
 
-  if (p === 'me' && m === 'GET') { const mf = await getMeta(env, 'mfa:' + u.id); return J({ hospital: H, sub: u.role === 'admin' ? env.SUB || null : null, mfa_on: !!(mf && mf.on), must_mfa: !(mf && mf.on) && (await mfaRequired(env, u)), user: pubUser(u), roles: ROLES, perms: PERMS, money: MONEY.includes(u.role), stockcost: STOCKCOST.includes(u.role), now: now() }); }
+  if (p === 'me' && m === 'GET') { const mf = await getMeta(env, 'mfa:' + u.id); return J({ access: ACC, hospital: H, sub: u.role === 'admin' ? env.SUB || null : null, mfa_on: !!(mf && mf.on), must_mfa: !(mf && mf.on) && (await mfaRequired(env, u)), user: pubUser(u), roles: ROLES, perms: PERMS, money: MONEY.includes(u.role), stockcost: STOCKCOST.includes(u.role), now: now() }); }
   if (p === 'password' && m === 'POST') {
     const b = await body(req); if (!b) return E('Bad request.');
     if ((await hashPw(String(b.old || ''), u.salt)) !== u.pass) return E('Your current password is wrong.', 403);
@@ -327,14 +378,14 @@ async function handle(req, env, H) {
 
   /* ---- give a patient portal access (a new PIN replaces the old one and signs them out) ---- */
   if (p === 'portal/pin' && m === 'POST') {
-    if (!['admin', 'nic', 'records'].includes(u.role)) return E('Only administrators, nursing and records staff can do this.', 403);
+    if (!['admin', 'nic', 'records', 'reception'].includes(u.role)) return E('Only administrators, nursing, records and reception staff can do this.', 403);
     const b = await body(req); const r = await regByFileNo(env, b && b.file_no); if (!r) return E('Save the patient in the register first.', 404);
     const pin = String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000)), salt = rid(8);
     await setMeta(env, 'pp:' + fkey(b.file_no), { on: true, hash: await hashPw(pin, salt), salt, v: rid(4), at: now(), by: u.name, fails: 0 });
     await audit(env, u, 'portal.pin', 'register', r.id, fkey(b.file_no)); return J({ ok: true, pin });
   }
   if (p === 'portal/off' && m === 'POST') {
-    if (!['admin', 'nic', 'records'].includes(u.role)) return E('Not allowed.', 403);
+    if (!['admin', 'nic', 'records', 'reception'].includes(u.role)) return E('Not allowed.', 403);
     const b = await body(req); await delMeta(env, 'pp:' + fkey(b && b.file_no)); await audit(env, u, 'portal.off', 'register', null, fkey(b && b.file_no)); return J({ ok: true });
   }
   /* ---- integration keys: read-only access for accounting software, labs and other systems ---- */
@@ -417,6 +468,7 @@ async function handle(req, env, H) {
         else { data.by = oldD.by; data.by_name = oldD.by_name; data.at = oldD.at; }
         data.edited_by = u.name; data.edited_at = now();
         if (!canW(col, u, data)) { results.push({ id, col, ok: false, error: 'You are not allowed to save this.' }); continue; }
+        if (col === 'approvals' && !oldD && data.status === 'pending') notify(env, `CarePoint: approval requested at ${H.name}`, `${data.requested_by || u.name} asked for approval at ${H.name}.\n\nWhat: ${clean(data.type, 80) || 'approval'}${data.amount ? '\nAmount: $' + Number(data.amount).toFixed(2) : ''}${data.reason ? '\nReason: ' + clean(data.reason, 300) : ''}\n\nThe hospital administrator approves this in CarePoint, under Approvals.`);
         if (JSON.stringify(data).length > 200000) { results.push({ id, col, ok: false, error: 'Record too large.' }); continue; }
       }
       const seq = await nextSeq(env);
@@ -486,13 +538,15 @@ async function handle(req, env, H) {
     if (u.role !== 'admin') return E('Administrator only.', 403);
     const rows = (await env.DB.prepare('SELECT * FROM users ORDER BY name').all()).results;
     const on = new Set((await env.DB.prepare("SELECT k, v FROM meta WHERE k LIKE 'mfa:%'").all()).results.filter((r) => { try { return JSON.parse(r.v).on; } catch (e) { return false; } }).map((r) => r.k.slice(4)));
-    return J({ users: rows.map((r) => ({ ...pubUser(r), mfa: on.has(r.id) })), mfa_admin_required: (await getMeta(env, 'cfg:mfa_admin')) === 1 });
+    const acc = {}; for (const r of rows) acc[r.id] = await accessOf(env.DB, H.code, r.id);
+    return J({ users: rows.map((r) => ({ ...pubUser(r), mfa: on.has(r.id), access: acc[r.id] })), mfa_admin_required: (await getMeta(env, 'cfg:mfa_admin')) === 1 });
   }
   if (p === 'users' && m === 'POST') {
     if (u.role !== 'admin') return E('Administrator only.', 403);
     const b = await body(req); if (!b) return E('Bad request.');
     try {
-      if (!b.id) { const r = await makeUser(env, b, u); return J({ ok: true, id: r.id, password: r.password }); }
+      if (!b.id) { const r = await makeUser(env, b, u); await env.DB.prepare("INSERT OR REPLACE INTO cp_access(code,uid,status,requested_at) VALUES(?,?,'pending',?)").bind(H.code, r.id, now()).run();
+        notify(env, `CarePoint: new login waiting for an access key (${H.name})`, `${clean(b.name, 80)} (${ROLES[b.role] || b.role}${b.dept ? ', ' + clean(b.dept) : ''}) was added at ${H.name} by ${u.name}.\nUsername: ${clean(b.username, 40).toLowerCase()}\n\nThey can sign in but cannot use CarePoint until you give them an access key.\nApprove in the owner app, Staff and access: ${OWNER_URL}#/staff`); return J({ ok: true, id: r.id, password: r.password, access: 'pending' }); }
       const t = await env.DB.prepare('SELECT * FROM users WHERE id=?').bind(b.id).first(); if (!t) return E('No such user.', 404);
       if (b.reset_mfa) {
         await delMeta(env, 'mfa:' + t.id); await env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(t.id).run();
@@ -574,6 +628,10 @@ async function ensureGlobal(DB) {
   await DB.prepare('CREATE TABLE IF NOT EXISTS cp_invoices (id TEXT PRIMARY KEY, no TEXT, code TEXT, period_from TEXT, period_to TEXT, amount REAL, due TEXT, status TEXT, paid_at TEXT, method TEXT, ref TEXT, created_at TEXT)').run();
   await DB.prepare('CREATE TABLE IF NOT EXISTS cp_metrics (hour TEXT NOT NULL, grp TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, ms INTEGER NOT NULL DEFAULT 0, errors INTEGER NOT NULL DEFAULT 0, slow INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (hour, grp))').run();
   await DB.prepare("CREATE TABLE IF NOT EXISTS cp_errors (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')), path TEXT, status INTEGER, ms INTEGER, detail TEXT)").run();
+  // owner approval of each login: access keys with a duration, and pausing
+  await DB.prepare('CREATE TABLE IF NOT EXISTS cp_access (code TEXT NOT NULL, uid TEXT NOT NULL, status TEXT NOT NULL, akey TEXT, days INTEGER, expires TEXT, requested_at TEXT, issued_at TEXT, redeemed_at TEXT, fails INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(code, uid))').run();
+  const pc = (await DB.prepare('PRAGMA table_info(cp_plans)').all()).results.map((c) => c.name);
+  if (pc.length && !pc.includes('per_user')) await DB.prepare('ALTER TABLE cp_plans ADD COLUMN per_user REAL NOT NULL DEFAULT 0').run();
   // each hospital's phone-app icon (square PNG made from its logo in the owner app)
   const tc = (await DB.prepare('PRAGMA table_info(cp_tenants)').all()).results.map((c) => c.name);
   if (!tc.includes('icon')) await DB.prepare('ALTER TABLE cp_tenants ADD COLUMN icon TEXT').run();
@@ -659,9 +717,46 @@ async function ownerHandle(req, env, p, m, url) {
     for (const t of ts) {
       const d = scoped(DB, t.prefix);
       const mf = new Set((await d.prepare("SELECT k, v FROM meta WHERE k LIKE 'mfa:%'").all()).results.filter((r) => { try { return JSON.parse(r.v).on; } catch (e) { return false; } }).map((r) => r.k.slice(4)));
-      (await d.prepare('SELECT id, name, username, role, dept, active, last_login, created_at FROM users ORDER BY name').all()).results.forEach((u) => out.push({ ...u, mfa: mf.has(u.id), code: t.code, hospital: t.name }));
+      const ac = Object.fromEntries((await DB.prepare('SELECT * FROM cp_access WHERE code=?').bind(t.code).all()).results.map((r) => [r.uid, r]));
+      (await d.prepare('SELECT id, name, username, role, dept, active, last_login, created_at FROM users ORDER BY name').all()).results.forEach((u) => {
+        const a = ac[u.id], st = !a ? 'active' : a.status === 'active' && a.expires && a.expires < now() ? 'expired' : a.status;
+        out.push({ ...u, mfa: mf.has(u.id), code: t.code, hospital: t.name, access: st, expires: a ? a.expires : null, akey: a ? a.akey : null, days: a ? a.days : null, requested_at: a ? a.requested_at : null });
+      });
     }
     return J({ staff: out });
+  }
+  if (p === 'owner/notify-test' && m === 'POST') {
+    if (!env.BACKUP) return J({ ok: false, error: 'Email is only available on the live system.' });
+    try { const r = await env.BACKUP.fetch('https://backup/notify', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ subject: 'CarePoint: test notification', text: `This is a test email from CarePoint, sent ${new Date().toISOString()}.\n\nNotifications for new logins, approval requests, server errors and failed backups will arrive like this.\n\nOwner app: ${OWNER_URL}` }) }); return J(await r.json()); }
+    catch (e) { return J({ ok: false, error: e.message }); }
+  }
+  if (p === 'owner/access' && m === 'POST') {
+    const b = await body(req); if (!b) return E('Bad request.');
+    const t = await DB.prepare('SELECT code, prefix FROM cp_tenants WHERE code=?').bind(clean(b.code, 24)).first(); if (!t) return E('No such hospital.', 404);
+    const d = scoped(DB, t.prefix), usr = await d.prepare('SELECT id, name, username FROM users WHERE id=?').bind(clean(b.uid, 20)).first(); if (!usr) return E('No such login.', 404);
+    const cur = await DB.prepare('SELECT * FROM cp_access WHERE code=? AND uid=?').bind(t.code, usr.id).first();
+    const kill = () => d.prepare('DELETE FROM sessions WHERE user_id=?').bind(usr.id).run();
+    if (b.action === 'issue') {
+      const days = Math.max(0, Math.min(3660, Math.round(Number(b.days) || 0))), key = newKey();
+      await DB.prepare("INSERT INTO cp_access(code,uid,status,akey,days,requested_at,issued_at,fails) VALUES(?,?,'issued',?,?,?,?,0) ON CONFLICT(code,uid) DO UPDATE SET status='issued', akey=excluded.akey, days=excluded.days, issued_at=excluded.issued_at, fails=0")
+        .bind(t.code, usr.id, key, days, now(), now()).run();
+      return J({ ok: true, key, days, name: usr.name, username: usr.username });
+    }
+    if (b.action === 'pause') {
+      await DB.prepare("INSERT INTO cp_access(code,uid,status,redeemed_at) VALUES(?,?,'paused',?) ON CONFLICT(code,uid) DO UPDATE SET status='paused'").bind(t.code, usr.id, now()).run();
+      await kill(); return J({ ok: true });
+    }
+    if (b.action === 'resume') {
+      if (!cur) return J({ ok: true });
+      const st = cur.redeemed_at ? 'active' : cur.akey ? 'issued' : 'pending';
+      await DB.prepare('UPDATE cp_access SET status=? WHERE code=? AND uid=?').bind(st, t.code, usr.id).run(); return J({ ok: true, status: st });
+    }
+    if (b.action === 'approve_no_key') {
+      const days = Math.max(0, Math.min(3660, Math.round(Number(b.days) || 0))), exp = days > 0 ? new Date(Date.now() + days * 864e5).toISOString() : null;
+      await DB.prepare("INSERT INTO cp_access(code,uid,status,days,expires,redeemed_at) VALUES(?,?,'active',?,?,?) ON CONFLICT(code,uid) DO UPDATE SET status='active', akey=NULL, days=excluded.days, expires=excluded.expires, redeemed_at=excluded.redeemed_at, fails=0").bind(t.code, usr.id, days, exp, now()).run();
+      return J({ ok: true });
+    }
+    return E('Unknown action.');
   }
   if (p === 'owner/health' && m === 'GET') {
     const since = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 13);
@@ -692,16 +787,17 @@ async function ownerHandle(req, env, p, m, url) {
   if (p === 'owner/billing' && m === 'GET') {
     const plans = (await DB.prepare('SELECT * FROM cp_plans ORDER BY price').all()).results, subs = (await DB.prepare('SELECT * FROM cp_subs').all()).results;
     const invoices = (await DB.prepare('SELECT * FROM cp_invoices ORDER BY created_at DESC LIMIT 500').all()).results, ts = (await DB.prepare('SELECT code, name, active FROM cp_tenants ORDER BY created_at').all()).results;
-    return J({ plans, subs, invoices, hospitals: ts, today: now().slice(0, 10), profile: (await kvGet(DB, 'billing_profile')) || { from: 'Nexora Digital', details: '' } });
+    const users = {}; for (const h of (await DB.prepare('SELECT code, prefix FROM cp_tenants').all()).results) users[h.code] = await userCounts(DB, h);
+    return J({ plans, subs, invoices, users, hospitals: ts, today: now().slice(0, 10), profile: (await kvGet(DB, 'billing_profile')) || { from: 'Nexora Digital', details: '' } });
   }
   if (p === 'owner/billing' && m === 'POST') {
     const b = await body(req); if (!b) return E('Bad request.');
     const money = (v) => Math.round(Number(v) * 100) / 100, date = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? v : null);
     const addCycle = (d, cyc) => { const x = new Date(d + 'T00:00:00Z'); if (cyc === 'year') x.setUTCFullYear(x.getUTCFullYear() + 1); else x.setUTCMonth(x.getUTCMonth() + 1); return x.toISOString().slice(0, 10); };
     if (b.action === 'plan_save') {
-      const name = clean(b.name, 60); if (!name) return E('Enter the plan name.'); const price = money(b.price); if (!(price >= 0)) return E('Enter the price.');
+      const name = clean(b.name, 60); if (!name) return E('Enter the plan name.'); const price = money(b.price); if (!(price >= 0)) return E('Enter the price.'); const perUser = money(b.per_user || 0); if (!(perUser >= 0)) return E('Enter the price per user.');
       const id = clean(b.id, 30) || 'pl' + rid(4), cyc = b.cycle === 'year' ? 'year' : 'month';
-      await DB.prepare('INSERT INTO cp_plans(id,name,price,cycle,features,active) VALUES(?,?,?,?,?,1) ON CONFLICT(id) DO UPDATE SET name=excluded.name, price=excluded.price, cycle=excluded.cycle, features=excluded.features, active=1').bind(id, name, price, cyc, clean(b.features, 400)).run();
+      await DB.prepare('INSERT INTO cp_plans(id,name,price,cycle,features,active,per_user) VALUES(?,?,?,?,?,1,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, price=excluded.price, per_user=excluded.per_user, cycle=excluded.cycle, features=excluded.features, active=1').bind(id, name, price, cyc, clean(b.features, 400), perUser).run();
       return J({ ok: true, id });
     }
     if (b.action === 'profile_save') { await kvSet(DB, 'billing_profile', { from: clean(b.from, 120) || 'Nexora Digital', details: clean(b.details, 800) }); return J({ ok: true }); }
@@ -721,7 +817,9 @@ async function ownerHandle(req, env, p, m, url) {
       if (await DB.prepare("SELECT 1 FROM cp_invoices WHERE code=? AND period_from=? AND status<>'void'").bind(sub.code, from).first()) return E('There is already an invoice for that period.');
       const yr = now().slice(0, 4), n = ((await DB.prepare('SELECT COUNT(*) n FROM cp_invoices WHERE no LIKE ?').bind('INV-' + yr + '-%').first()).n || 0) + 1, no = `INV-${yr}-${String(n).padStart(4, '0')}`;
       const due = date(b.due) || from;
-      await DB.prepare("INSERT INTO cp_invoices(id,no,code,period_from,period_to,amount,due,status,created_at) VALUES(?,?,?,?,?,?,?,'unpaid',?)").bind('iv' + rid(5), no, sub.code, from, to2, b.amount != null && b.amount !== '' ? money(b.amount) : sub.price, due, now()).run();
+      const pl = await DB.prepare('SELECT per_user FROM cp_plans WHERE id=?').bind(sub.plan_id).first(), th = await DB.prepare('SELECT code, prefix FROM cp_tenants WHERE code=?').bind(sub.code).first();
+      const auto = money(sub.price + (pl && pl.per_user ? pl.per_user * (await userCounts(DB, th)).billable : 0));
+      await DB.prepare("INSERT INTO cp_invoices(id,no,code,period_from,period_to,amount,due,status,created_at) VALUES(?,?,?,?,?,?,?,'unpaid',?)").bind('iv' + rid(5), no, sub.code, from, to2, b.amount != null && b.amount !== '' ? money(b.amount) : auto, due, now()).run();
       return J({ ok: true, no });
     }
     if (b.action === 'invoice_paid' || b.action === 'invoice_void') {
@@ -923,7 +1021,7 @@ async function route(req, env) {
 
 export async function onRequest(ctx) {
   const { request, env } = ctx, t0 = Date.now(); let res, err = '';
-  try { res = await route(request, env); }
+  try { res = await route(request, { ...env, WAIT: (p) => (ctx.waitUntil ? ctx.waitUntil(p) : p) }); }
   catch (e) { console.error(e); err = String(e && e.message || e).slice(0, 300); res = E('Something went wrong on the server. Try again.', 500); }
   try {
     const ms = Date.now() - t0, path = new URL(request.url).pathname.replace(/^\/api\/?/, ''), grp = path.startsWith('owner/') ? 'owner' : path.split('/')[0] || 'root';
@@ -931,6 +1029,14 @@ export async function onRequest(ctx) {
     const w = env.DB.prepare('INSERT INTO cp_metrics(hour,grp,n,ms,errors,slow) VALUES(?,?,1,?,?,?) ON CONFLICT(hour,grp) DO UPDATE SET n=n+1, ms=ms+excluded.ms, errors=errors+excluded.errors, slow=slow+excluded.slow').bind(hour, grp, ms, bad, slow).run()
       .then(() => (bad || slow ? env.DB.prepare('INSERT INTO cp_errors(path,status,ms,detail) VALUES(?,?,?,?)').bind(path.slice(0, 80), res.status, ms, err || (slow ? 'slow' : '')).run() : null)).catch(() => {});
     if (ctx.waitUntil) ctx.waitUntil(w);
+    if (bad && env.BACKUP) {
+      const m = env.DB.prepare("SELECT v FROM cp_kv WHERE k='mail:error'").first().then(async (r) => {
+        if (r && Date.now() - Number(r.v) < 30 * 60e3) return;
+        await env.DB.prepare("INSERT INTO cp_kv(k,v) VALUES('mail:error',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v").bind(String(Date.now())).run();
+        await env.BACKUP.fetch('https://backup/notify', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ subject: 'CarePoint: a server error happened', text: `Time: ${new Date().toISOString()}\nWhere: ${path}\nStatus: ${res.status}\nDetail: ${err || 'none'}\n\nMore in the owner app, System health: ${OWNER_URL}#/health\n(You get at most one error email every 30 minutes.)` }) });
+      }).catch(() => {});
+      if (ctx.waitUntil) ctx.waitUntil(m);
+    }
   } catch (e) {}
   return res;
 }

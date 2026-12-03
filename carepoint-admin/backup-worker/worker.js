@@ -6,7 +6,24 @@
    for files that were deleted in the live system (kept 180 days).
    Each run checks the copy: for every hospital the latest backed-up version of each record must match the live record's version. */
 
+import { EmailMessage } from 'cloudflare:email';
+
 const NOW = () => new Date().toISOString();
+/* email notifications to the owner (errors, approval requests, failed backups), sent from carepointzw.app */
+const MAIL_FROM = 'notifications@carepointzw.app', MAIL_TO = 'lorensomumba@gmail.com';
+const b64 = (t) => btoa(String.fromCharCode(...new TextEncoder().encode(t)));
+async function sendMail(env, subject, text) {
+  if (!env.EMAIL) return false;
+  const lines = String(text).replace(/\r?\n/g, '\r\n'), id = crypto.randomUUID();
+  const raw = [`From: CarePoint <${MAIL_FROM}>`, `To: ${MAIL_TO}`, `Subject: =?UTF-8?B?${b64(String(subject).slice(0, 180))}?=`, `Date: ${new Date().toUTCString()}`, `Message-ID: <${id}@carepointzw.app>`,
+    'MIME-Version: 1.0', 'Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', b64(lines).replace(/.{76}/g, '$&\r\n')].join('\r\n');
+  await env.EMAIL.send(new EmailMessage(MAIL_FROM, MAIL_TO, raw));
+  return true;
+}
+// a failed backup emails once, when it starts failing (not every 30 minutes)
+async function mailIfNewFailure(env, detail) {
+  try { const prev = await env.BK.prepare('SELECT ok FROM bk_runs ORDER BY id DESC LIMIT 1 OFFSET 1').first(); if (prev && !prev.ok) return; await sendMail(env, 'CarePoint: a backup run failed', `The CarePoint backup at ${NOW()} did not complete.\n\n${String(detail).slice(0, 1500)}\n\nOpen the owner app, System health, to see more: https://carepointzw.app/owner`); } catch (e) {}
+}
 const TBL = /\b(users|sessions|docs|audit|meta|files|file_chunks|docs_seq|audit_at|files_doc)\b/g;
 const P = (prefix, sql) => (prefix ? sql.replace(TBL, prefix + '$1') : sql);
 const BUDGET = 40; // D1 calls per run, under the free-plan limit of 50
@@ -97,10 +114,11 @@ async function run(env, kind) {
 }
 
 export default {
-  async scheduled(event, env, ctx) { ctx.waitUntil(run(env, 'scheduled').catch(async (e) => { try { await env.BK.prepare('INSERT INTO bk_runs(at,kind,ok,ms,detail) VALUES(?,?,0,0,?)').bind(NOW(), 'scheduled', 'Error: ' + e.message).run(); } catch (x) {} })); },
+  async scheduled(event, env, ctx) { ctx.waitUntil(run(env, 'scheduled').then((r) => (r && !r.ok ? mailIfNewFailure(env, (r.log || []).join('\n')) : null)).catch(async (e) => { try { await env.BK.prepare('INSERT INTO bk_runs(at,kind,ok,ms,detail) VALUES(?,?,0,0,?)').bind(NOW(), 'scheduled', 'Error: ' + e.message).run(); } catch (x) {} await mailIfNewFailure(env, 'Error: ' + e.message); })); },
   // only reachable through the service binding from the CarePoint app (no public route)
   async fetch(req, env) {
     const url = new URL(req.url);
+    if (url.pathname === '/notify' && req.method === 'POST') { try { const b = await req.json(); return Response.json({ ok: await sendMail(env, b.subject || 'CarePoint notification', b.text || '') }); } catch (e) { return Response.json({ ok: false, error: e.message }, { status: 500 }); } }
     if (url.pathname === '/run' && req.method === 'POST') { try { return Response.json(await run(env, 'manual')); } catch (e) { return Response.json({ ok: false, error: e.message }, { status: 500 }); } }
     return new Response('Not found', { status: 404 });
   },

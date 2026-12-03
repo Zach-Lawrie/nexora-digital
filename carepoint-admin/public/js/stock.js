@@ -215,7 +215,7 @@ function closingPage(el) {
 
 /* ---------- requests from departments ---------- */
 function requestForm(doc) {
-  const isDept = APP.me.role === 'dept';
+  const isDept = deptBound();
   formSheet(doc ? 'Request' : 'New stock request', [
     { k: 'dept', label: 'Department', type: 'select', opts: LOOK.dept, req: true, def: APP.me.dept || '', half: true },
     { k: 'date', label: 'Date', type: 'date', def: today(), req: true, half: true },
@@ -229,7 +229,7 @@ function requestForm(doc) {
   });
 }
 function approveRequest(r) {
-  const can = ['admin', 'nic', 'store'].includes(APP.me.role), issue = ['admin', 'store'].includes(APP.me.role);
+  const can = ['admin', 'nic', 'store', 'pharmacist'].includes(APP.me.role), issue = ['admin', 'store', 'pharmacist'].includes(APP.me.role);
   const s = sheet(`${r.dept} request · ${fdate(r.date)}`, `<p>Requested by <b>${esc(r.requested_by || r.by_name)}</b>${r.purpose ? ' · ' + esc(r.purpose) : ''} ${pill(label(r.status), { pending: 'warn', approved: 'info', issued: 'ok', rejected: 'bad' }[r.status])}</p>
     <form class="form">${table([{ h: 'Item', f: (l) => esc(itemName(l.item)) }, { h: 'Asked', num: true, f: (l) => fnum(l.qty) }, { h: 'In store', num: true, f: (l) => fnum(balances()[l.item]) }, { h: 'Approve qty', f: (l, i) => (can && ['pending', 'approved'].includes(r.status) ? `<input type="number" min="0" step="any" name="q_${l.item}" value="${l.approved ?? Math.min(num(l.qty), Math.max(0, balances()[l.item] || 0))}">` : fnum(l.approved ?? '')) }], r.lines, { limit: 500 })}
     ${can && ['pending', 'approved'].includes(r.status) ? `<div class="fld full"><label>Note to department</label><input name="note" value="${esc(r.note || '')}"></div><div class="fld half"><label>Collected by</label><input name="taken_by" value="${esc(r.taken_by || '')}" placeholder="Name of person collecting"></div>
@@ -261,7 +261,7 @@ function requestsPage(el) {
 
 /* ---------- department usage ---------- */
 function deptUsePage(el) {
-  const st = PS('deptuse', { month: thisMonth(), dept: APP.me.role === 'dept' ? APP.me.dept : '' });
+  const st = PS('deptuse', { month: thisMonth(), dept: deptBound() ? APP.me.dept : '' });
   const depts = APP.settings().departments.filter((d) => !st.dept || d === st.dept);
   const issued = moves().filter((m) => m.type === 'out' && monthOf(m.date) === st.month && m.dept && ['drug', 'sundry', 'stationery', 'register'].includes(m.cat));
   const used = APP.all('deptuse').filter((u) => monthOf(u.date) === st.month);
@@ -270,7 +270,7 @@ function deptUsePage(el) {
   const cols = [{ h: 'Item', f: (it) => `<b>${esc(itemName(it))}</b>`, x: (it) => itemName(it) }, ...depts.map((d) => ({ h: d, num: true, f: (it) => (q(d, it) ? fnum(q(d, it)) : '<span class="muted">·</span>'), x: (it) => q(d, it) })), { h: 'Total', num: true, f: (it) => `<b>${fnum(sum(issued.filter((m) => m.item === it && depts.includes(m.dept)), 'qty'))}</b>`, x: (it) => sum(issued.filter((m) => m.item === it && depts.includes(m.dept)), 'qty') }];
   const byDept = depts.map((d) => [d, sum(issued.filter((m) => m.dept === d), 'qty')]).filter((x) => x[1]).sort((a, b) => b[1] - a[1]);
   const valByDept = APP.costOK ? depts.map((d) => [d, sum(issued.filter((m) => m.dept === d), (m) => num(m.qty) * lastCost(m.item))]).filter((x) => x[1]).sort((a, b) => b[1] - a[1]) : [];
-  el.innerHTML = `<div class="bar"><input type="month" id="um" value="${st.month}"><select id="ud" ${APP.me.role === 'dept' ? 'disabled' : ''}><option value="">All departments</option>${APP.settings().departments.map((d) => `<option ${st.dept === d ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select><span class="sp"></span>${APP.can('deptuse', true) ? '<button class="btn" id="uRec">Record use on a patient</button>' : ''}<button class="btn ghost" id="uX">Excel</button></div>
+  el.innerHTML = `<div class="bar"><input type="month" id="um" value="${st.month}"><select id="ud" ${deptBound() ? 'disabled' : ''}><option value="">All departments</option>${APP.settings().departments.map((d) => `<option ${st.dept === d ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select><span class="sp"></span>${APP.can('deptuse', true) ? '<button class="btn" id="uRec">Record use on a patient</button>' : ''}<button class="btn ghost" id="uX">Excel</button></div>
     <div class="grid2"><div class="card"><h3>Units issued by department</h3>${barChart(byDept)}</div>${APP.costOK ? `<div class="card"><h3>Value issued by department</h3>${barChart(valByDept, { money: true, tone: 'b' })}</div>` : `<div class="card"><h3>Recorded on patients</h3>${barChart(Object.entries(groupBy(used, 'dept')).map(([d, a]) => [d, sum(a, 'qty')]))}</div>`}</div>
     <h3 class="mt">What each department used, ${monthName(st.month)}</h3>
     ${table(cols, itemsUsed, { empty: 'No stock was issued to departments this month.', limit: 1000 })}`;
@@ -289,7 +289,7 @@ function deptUseForm() {
     { k: 'purpose', label: 'Procedure / purpose', half: true, type: 'datalist', opts: ['Delivery', 'Suturing', 'Dressing', 'IV line', 'Catheterisation', 'Theatre case', 'Injection', 'Other'] },
     { k: 'used_by', label: 'Used by (staff)', def: APP.me.name, half: true },
   ], { dept: APP.me.dept }, (d) => {
-    if (APP.me.role === 'dept' && d.dept !== APP.me.dept) throw new Error('You can only record for ' + APP.me.dept + '.');
+    if (deptBound() && d.dept !== APP.me.dept) throw new Error('You can only record for ' + APP.me.dept + '.');
     APP.save('deptuse', { ...d, item_name: itemName(d.item) }); toast('Use recorded');
   });
 }

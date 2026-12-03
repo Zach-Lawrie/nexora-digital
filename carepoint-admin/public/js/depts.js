@@ -1,8 +1,8 @@
 /* CarePoint Admin: one page per hospital department, listed in the menu.
    Departments come from Settings, so the administrator can add, rename or remove them. */
 'use strict';
-const DEPT_ALL = ['admin', 'nic', 'records', 'accounts', 'store'];
-const canSeeDept = (name) => DEPT_ALL.includes(APP.me.role) || (APP.me.role === 'dept' && APP.me.dept === name);
+const DEPT_ALL = ['admin', 'nic', 'records', 'accounts', 'store', 'doctor', 'reception'];
+const canSeeDept = (name) => DEPT_ALL.includes(APP.me.role) || (deptBound() && APP.me.dept === name);
 const deptList = () => LOOK.dept().filter(canSeeDept);
 const deptHref = (name) => '#/dept/' + encodeURIComponent(name);
 function deptIcon(n) {

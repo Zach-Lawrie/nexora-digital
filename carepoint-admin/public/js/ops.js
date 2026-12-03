@@ -52,7 +52,7 @@ function patientHistory(r) {
   const owe = APP.can('invoices') ? APP.all('invoices').filter((v) => String(v.file_no).toLowerCase() === String(r.file_no).toLowerCase() && !['Paid', 'Cancelled'].includes(v.status)).reduce((t, v) => t + Math.max(0, num(v.total) - num(v.paid)), 0) : 0;
   const s = sheet(r.name, `<div class="ph-head"><div class="ph-av">${esc((r.name || '?').split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase())}</div><div><b>${esc(r.name)}</b><div class="muted">File ${esc(r.file_no)} · ${esc([r.sex, ageOf(r.dob) !== '' ? ageOf(r.dob) + ' years' : ''].filter(Boolean).join(' · '))}</div><div class="muted sm">${esc([r.phone, r.aid, r.member_no].filter(Boolean).join(' · '))}</div></div></div>
     ${r.allergies ? `<div class="note bad">⚠ ${esc(r.allergies)}</div>` : ''}${owe > 0.009 ? `<div class="note warn">Owes ${money(owe)} on open invoices</div>` : ''}
-    <div class="row gap wrap mt">${canW ? '<button class="btn sm ghost" data-a="edit">Edit details</button>' : ''}${APP.can('appts', true) ? '<button class="btn sm" data-a="book">Book appointment</button>' : ''}${APP.can('patients', true) ? '<button class="btn sm ghost" data-a="visit">Record visit</button>' : ''}${APP.can('invoices', true) ? '<button class="btn sm ghost" data-a="inv">New invoice</button>' : ''}${r.phone ? `<a class="btn sm ghost" target="_blank" rel="noopener" href="${esc(waLink(r.phone, `Hello ${r.name}, this is ${hosp()}.`))}">WhatsApp</a>` : ''}${['admin', 'nic', 'records'].includes(APP.me.role) ? `<button class="btn sm ghost" data-a="portal">${r.portal ? 'New portal PIN' : 'Give portal access'}</button>` : ''}</div>
+    <div class="row gap wrap mt">${canW ? '<button class="btn sm ghost" data-a="edit">Edit details</button>' : ''}${APP.can('appts', true) ? '<button class="btn sm" data-a="book">Book appointment</button>' : ''}${APP.can('patients', true) ? '<button class="btn sm ghost" data-a="visit">Record visit</button>' : ''}${APP.can('invoices', true) ? '<button class="btn sm ghost" data-a="inv">New invoice</button>' : ''}${r.phone ? `<a class="btn sm ghost" target="_blank" rel="noopener" href="${esc(waLink(r.phone, `Hello ${r.name}, this is ${hosp()}.`))}">WhatsApp</a>` : ''}${['admin', 'nic', 'records', 'reception'].includes(APP.me.role) ? `<button class="btn sm ghost" data-a="portal">${r.portal ? 'New portal PIN' : 'Give portal access'}</button>` : ''}</div>
     <h3 class="mt">History</h3>${ev.length ? `<div class="tl">${ev.map((e, i) => `<div class="tl-i" data-i="${i}"><span class="tl-ic">${e.icon}</span><div><b>${esc(e.kind)}</b> <span class="muted sm">${fdate(e.date)}</span><div>${esc(e.text)}</div>${e.sub ? pill(e.sub, e.tone || '') : ''}</div></div>`).join('')}</div>` : '<div class="empty">No visits, appointments or invoices yet.</div>'}
     <div class="card mt" data-files></div>`, { wide: true });
   const fb = $('[data-files]', s); if (fb) filesBox(fb, 'register', r, canW, { heading: 'Documents (patients see these in their portal)', button: 'Attach document' });
@@ -173,6 +173,7 @@ function invoiceHtml(v) {
 function invoiceView(v) {
   v = APP.get('invoices', v.id) || v; const w = APP.can('invoices', true), bal = Math.max(0, num(v.total) - num(v.paid));
   const s = sheet('Invoice ' + v.no, invoiceHtml(v) + `<div class="row gap wrap mt">${w && bal > 0.009 && !['Cancelled', 'Awaiting approval'].includes(v.status) ? '<button class="btn" data-a="pay">Record payment</button>' : ''}${w && v.status !== 'Paid' ? '<button class="btn ghost" data-a="edit">Edit</button>' : ''}<button class="btn ghost" data-a="print">Print</button>${(regByFile(v.file_no) || {}).phone ? `<a class="btn ghost" target="_blank" rel="noopener" href="${esc(waLink(regByFile(v.file_no).phone, `Hello ${v.name}, your ${hosp()} invoice ${v.no} is ${money(v.total)}${bal > 0.009 ? ', balance ' + money(bal) : ' and fully paid. Thank you'}.`))}">WhatsApp</a>` : ''}${w && !v.paid && v.status !== 'Cancelled' ? '<button class="btn ghost danger" data-a="cancel">Cancel invoice</button>' : ''}</div>`, { wide: true });
+  { const sb = $('.sb', s) || s; sb.insertAdjacentHTML('beforeend', '<div class="card mt" data-files></div>'); filesBox($('[data-files]', s), 'invoices', v, w, GEN_ATTACH); }
   s.addEventListener('click', (e) => {
     const a = e.target.closest('[data-a]'); if (!a) return; const k = a.dataset.a;
     if (k === 'print') printArea('Invoice ' + v.no, invoiceHtml(v));
@@ -192,7 +193,7 @@ function invoiceView(v) {
 
 /* ---------------- duty rosters ---------------- */
 function rosterPage(el) {
-  const st = PS('roster', { wk: addDays(today(), -((new Date().getDay() + 6) % 7)), dept: APP.me.role === 'dept' ? APP.me.dept : '' }), w = APP.can('rosters', true);
+  const st = PS('roster', { wk: addDays(today(), -((new Date().getDay() + 6) % 7)), dept: deptBound() ? APP.me.dept : '' }), w = APP.can('rosters', true);
   const days = Array.from({ length: 7 }, (_, i) => addDays(st.wk, i));
   const emps = APP.all('employees').filter((e) => e.active !== false && (!st.dept || e.dept === st.dept)).sort((a, b) => String(a.dept || '').localeCompare(String(b.dept || '')) || String(a.name).localeCompare(String(b.name)));
   const cell = (e, d) => (APP.get('rosters', 'r_' + e.id + '_' + d) || {}).shift || '';
@@ -222,7 +223,7 @@ function composeMsg(pre) {
   formSheet(pre && pre.subject ? 'Reply' : 'New message', [{ k: 'to', label: 'To', type: 'select', opts: targets, req: true }, { k: 'subject', label: 'Subject', req: true }, { k: 'body', label: 'Message', type: 'textarea', rows: 5, req: true }, { k: 'urgent', label: 'Urgent', type: 'check' }], pre || { to: 'all' }, (d) => { APP.save('messages', { ...d, from_name: APP.me.name, thread: (pre && pre.thread) || 'm' + uid6() }); toast('Message sent'); });
 }
 function messagesPage(el) {
-  const st = PS('msgs', { tab: 'Inbox' }), r = readSet(), INB = ['admin', 'nic', 'records'].includes(APP.me.role);
+  const st = PS('msgs', { tab: 'Inbox' }), r = readSet(), INB = ['admin', 'nic', 'records', 'reception'].includes(APP.me.role);
   const all = APP.all('messages').sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
   const isPat = (m) => m.to === 'patients' || String(m.to || '').startsWith('patient:') || String(m.by || '').startsWith('patient:');
   const lists = { Inbox: all.filter((m) => m.by !== APP.me.id && !isPat(m)), Sent: all.filter((m) => m.by === APP.me.id && !isPat(m)), ...(INB ? { Patients: all.filter(isPat) } : {}) };
