@@ -1,0 +1,10 @@
+User-agent: *
+Allow: /$
+Allow: /landing
+Disallow: /api/
+Disallow: /app
+Disallow: /h/
+Disallow: /owner
+Disallow: /patient
+
+Sitemap: https://carepointzw.app/sitemap.xml

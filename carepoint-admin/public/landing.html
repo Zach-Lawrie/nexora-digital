@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>CarePoint | Hospital management system for hospitals and clinics in Zimbabwe</title>
+<meta name="description" content="CarePoint is a hospital and clinic management system built for Zimbabwe: departments, pharmacy stock, medical aid claims, a USD and ZiG cash book, appointments, patient portal and owner dashboards. Works on phones, even offline.">
+<link rel="canonical" href="https://carepointzw.app/">
+<meta name="robots" content="index, follow">
+<meta name="theme-color" content="#0f5c5c">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="CarePoint">
+<meta property="og:title" content="CarePoint: hospital management system for Zimbabwe">
+<meta property="og:description" content="Run every department of your hospital or clinic from one app: stock, claims, cash book in USD and ZiG, appointments, patient portal and owner dashboards.">
+<meta property="og:url" content="https://carepointzw.app/">
+<meta property="og:image" content="https://carepointzw.app/icon-512.png">
+<meta name="twitter:card" content="summary">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@graph":[
+ {"@type":"SoftwareApplication","name":"CarePoint","applicationCategory":"BusinessApplication","applicationSubCategory":"Hospital management system","operatingSystem":"Web, Android, iPhone","url":"https://carepointzw.app/","description":"Hospital and clinic management system for Zimbabwe: departments, pharmacy stock, medical aid claims, USD and ZiG cash book, appointments, duty rosters, patient portal and owner dashboards.","areaServed":{"@type":"Country","name":"Zimbabwe"},"publisher":{"@id":"https://carepointzw.app/#org"}},
+ {"@type":"Organization","@id":"https://carepointzw.app/#org","name":"CarePoint","url":"https://carepointzw.app/","logo":"https://carepointzw.app/icon-512.png","email":"info@carepointzw.app","contactPoint":[{"@type":"ContactPoint","contactType":"customer support","email":"support@carepointzw.app"},{"@type":"ContactPoint","contactType":"sales","email":"info@carepointzw.app"}],"parentOrganization":{"@type":"Organization","name":"Nexora Digital","url":"https://nexoradigitalzim.com"}}
+]}
+</script>
+<style>
+:root{--pri:#0f5c5c;--pri2:#0b4646;--deep:#0d2f2f;--acc:#d8961c;--ink:#16201f;--muted:#5a6866;--line:#dfe6e4;--soft:#eef5f4;--bg:#f7faf9}
+*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;color:var(--ink);background:var(--bg);-webkit-font-smoothing:antialiased}
+a{color:var(--pri)}h1,h2,h3{line-height:1.2;margin:0}
+.wrap{max-width:1120px;margin:0 auto;padding:0 22px}
+header.top{position:sticky;top:0;z-index:5;background:rgba(247,250,249,.92);backdrop-filter:saturate(1.4) blur(8px);border-bottom:1px solid var(--line)}
+.top .wrap{display:flex;align-items:center;gap:14px;height:64px}
+.logo{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--ink);font-weight:700;font-size:19px}.logo img{width:34px;height:34px}
+.top nav{margin-left:auto;display:flex;gap:6px;align-items:center}
+.top nav a{text-decoration:none;color:var(--muted);font-size:15px;padding:8px 10px;border-radius:8px}.top nav a:hover{color:var(--ink)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:12px 20px;border-radius:999px;font-weight:600;text-decoration:none;border:1.5px solid var(--pri);background:var(--pri);color:#fff;font-size:15.5px;white-space:nowrap}
+.btn:hover{background:var(--pri2)}.btn.ghost{background:transparent;color:var(--pri)}.btn.ghost:hover{background:var(--soft)}.btn.light{background:#fff;color:var(--deep);border-color:#fff}
+.top nav .btn{padding:9px 16px;color:#fff;font-size:14.5px}
+.hero{padding:72px 0 56px;background:radial-gradient(1200px 500px at 85% -10%,#d6ebe8 0,transparent 60%),var(--bg)}
+.hero .wrap{display:grid;grid-template-columns:1.05fr .95fr;gap:48px;align-items:center}
+.eyebrow{display:inline-block;font-size:13px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--pri);background:#dcefec;padding:6px 12px;border-radius:999px;margin-bottom:18px}
+.hero h1{font-size:clamp(32px,4.6vw,50px);letter-spacing:-.02em}
+.hero p.lede{font-size:18.5px;color:var(--muted);margin:18px 0 28px;max-width:560px}
+.cta{display:flex;gap:12px;flex-wrap:wrap}
+.trust{display:flex;gap:18px;flex-wrap:wrap;margin-top:26px;color:var(--muted);font-size:14px}.trust span::before{content:"✓";color:var(--pri);font-weight:800;margin-right:7px}
+/* product preview, drawn in CSS */
+.shot{background:#fff;border:1px solid var(--line);border-radius:18px;box-shadow:0 30px 60px -30px rgba(13,47,47,.35);overflow:hidden;display:grid;grid-template-columns:120px 1fr;min-height:340px}
+.shot .sd{background:var(--deep);padding:16px 12px;display:flex;flex-direction:column;gap:9px}.shot .sd i{display:block;height:9px;border-radius:5px;background:rgba(255,255,255,.16)}.shot .sd i.on{background:var(--acc)}.shot .sd i:nth-child(odd){width:80%}
+.shot .mn{padding:18px;display:flex;flex-direction:column;gap:14px}
+.shot .tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.shot .t{border:1px solid var(--line);border-radius:12px;padding:10px}.shot .t small{display:block;font-size:11px;color:var(--muted)}.shot .t b{font-size:20px}
+.shot .t svg{display:block;width:100%;height:22px;margin-top:4px}
+.shot .rows{border:1px solid var(--line);border-radius:12px;padding:6px 12px}.shot .rows div{display:flex;justify-content:space-between;font-size:12.5px;padding:7px 0;border-bottom:1px solid var(--line)}.shot .rows div:last-child{border:0}
+.pill{font-size:11px;padding:2px 8px;border-radius:999px;background:#e2f3ea;color:#1f7a4d;font-weight:600}.pill.z{background:#fdf0d8;color:#8a5a06}
+section{padding:72px 0}section.alt{background:#fff;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.head{max-width:680px;margin-bottom:36px}.head h2{font-size:clamp(26px,3.2vw,36px);letter-spacing:-.01em}.head p{color:var(--muted);font-size:17px;margin:12px 0 0}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+.card{background:#fff;border:1px solid var(--line);border-radius:16px;padding:22px}.alt .card{background:var(--bg)}
+.card .ic{width:42px;height:42px;border-radius:12px;background:var(--soft);display:grid;place-items:center;margin-bottom:14px}.card .ic svg{width:22px;height:22px;stroke:var(--pri);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.card h3{font-size:17.5px;margin-bottom:8px}.card p{margin:0;color:var(--muted);font-size:15px}
+.depts{display:flex;flex-wrap:wrap;gap:10px}.depts span{background:#fff;border:1px solid var(--line);border-radius:999px;padding:8px 16px;font-size:15px}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:40px;align-items:start}
+.list{list-style:none;padding:0;margin:0;display:grid;gap:12px}.list li{padding-left:30px;position:relative}.list li::before{content:"";position:absolute;left:0;top:5px;width:18px;height:18px;border-radius:50%;background:var(--soft) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 12.5l4 4 8-9' fill='none' stroke='%230f5c5c' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/12px no-repeat}
+.list b{display:block}
+.pay{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}.pay span{font-size:13.5px;font-weight:600;padding:6px 12px;border-radius:8px;background:var(--soft);color:var(--pri2)}.pay span.z{background:#fdf0d8;color:#8a5a06}
+.band{background:var(--deep);color:#e6f0ef;border-radius:22px;padding:44px;display:grid;grid-template-columns:1.4fr 1fr;gap:30px;align-items:center}
+.band h2{color:#fff;font-size:clamp(24px,3vw,32px)}.band p{color:#b9cfcc;margin:12px 0 0}.band .cta{justify-content:flex-end}
+.band .btn.ghost{color:#fff;border-color:rgba(255,255,255,.5)}.band .btn.ghost:hover{background:rgba(255,255,255,.08)}
+.faq details{background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px 20px;margin-bottom:10px}.faq summary{cursor:pointer;font-weight:600;font-size:16.5px}.faq details p{color:var(--muted);margin:10px 0 0}
+footer{padding:36px 0 40px;color:var(--muted);font-size:14.5px;border-top:1px solid var(--line);background:#fff}
+footer .wrap{display:flex;gap:18px;flex-wrap:wrap;align-items:center;justify-content:space-between}
+footer a{color:var(--muted)}.madeby{display:inline-flex;align-items:center;gap:7px;text-decoration:none}.madeby svg{width:18px;height:18px}.madeby b{color:#1E9BE9}
+@media (max-width:900px){.hero .wrap,.split,.band{grid-template-columns:1fr}.grid{grid-template-columns:1fr 1fr}.band .cta{justify-content:flex-start}.top nav a.hide-sm{display:none}}
+@media (max-width:600px){.grid{grid-template-columns:1fr}.hero{padding:44px 0 36px}section{padding:52px 0}.shot{grid-template-columns:64px 1fr}.shot .tiles{grid-template-columns:1fr 1fr}.shot .tiles .t:nth-child(3){display:none}.band{padding:28px}.top nav a:not(.btn){display:none}}
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="logo" href="/"><img src="/icon.svg" alt="" width="34" height="34">CarePoint</a>
+  <nav><a class="hide-sm" href="#features">Features</a><a class="hide-sm" href="#money">Cash book</a><a class="hide-sm" href="#faq">Questions</a><a href="/app">Staff sign in</a><a class="btn" href="mailto:info@carepointzw.app?subject=CarePoint%20demo">Book a demo</a></nav>
+</div></header>
+
+<main>
+<section class="hero"><div class="wrap">
+  <div>
+    <span class="eyebrow">Hospital management system · Zimbabwe</span>
+    <h1>Run your whole hospital or clinic from one app.</h1>
+    <p class="lede">CarePoint brings every department, the pharmacy, medical aid claims, the cash book and your patients into one simple system. Your staff use it on their phones, even when the network is down.</p>
+    <div class="cta"><a class="btn" href="mailto:info@carepointzw.app?subject=CarePoint%20demo">Book a demo</a><a class="btn ghost" href="/app">Staff sign in</a></div>
+    <div class="trust"><span>USD and ZiG</span><span>Works offline</span><span>Android, iPhone and computer</span></div>
+  </div>
+  <div class="shot" role="img" aria-label="CarePoint dashboard showing patients served, sales and claims">
+    <div class="sd"><i class="on"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="mn">
+      <div class="tiles">
+        <div class="t"><small>Patients today</small><b>148</b><svg viewBox="0 0 100 22"><polyline points="0,18 15,14 30,16 45,9 60,11 75,6 100,4" fill="none" stroke="#0f5c5c" stroke-width="2.5"/></svg></div>
+        <div class="t"><small>Sales (US$)</small><b>4,210</b><svg viewBox="0 0 100 22"><polyline points="0,16 15,17 30,12 45,13 60,8 75,10 100,5" fill="none" stroke="#d8961c" stroke-width="2.5"/></svg></div>
+        <div class="t"><small>Claims open</small><b>23</b><svg viewBox="0 0 100 22"><polyline points="0,6 15,9 30,8 45,12 60,11 75,15 100,17" fill="none" stroke="#1f7a4d" stroke-width="2.5"/></svg></div>
+      </div>
+      <div class="rows">
+        <div><span>Day shift · cash (USD)</span><b>$1,180.00</b></div>
+        <div><span>Swipe Nostro</span><span class="pill">USD</span></div>
+        <div><span>EcoCash · ZiG 5,400 @ 27</span><span class="pill z">ZiG</span></div>
+        <div><span>Maternity bookings this week</span><b>12</b></div>
+      </div>
+    </div>
+  </div>
+</div></section>
+
+<section class="alt" id="features"><div class="wrap">
+  <div class="head"><h2>Everything a hospital runs on, in one place</h2><p>Built with hospital administrators in Zimbabwe, around how hospitals here actually work.</p></div>
+  <div class="grid">
+    <div class="card"><div class="ic"><svg viewBox="0 0 24 24"><path d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-5h6v5M10 9h4M12 7v4"/></svg></div><h3>Departments</h3><p>Out-patients, casualty, maternity, pharmacy, laboratory, radiology, dental, physiotherapy and clinics, with patients served per department.</p></div>
+    <div class="card"><div class="ic"><svg viewBox="0 0 24 24"><path d="M10.5 20.5l-7-7a4.95 4.95 0 0 1 7-7l7 7a4.95 4.95 0 0 1-7 7zM7 10l7 7"/></svg></div><h3>Pharmacy and stock</h3><p>Stock levels, expiry dates, issues to wards, procurement and suppliers, with alerts before you run out.</p></div>
+    <div class="card"><div class="ic"><svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h4"/></svg></div><h3>Medical aid claims</h3><p>Track every claim, record errors, attach the claim document and follow it until it is paid.</p></div>
+    <div class="card"><div class="ic"><svg viewBox="0 0 24 24"><path d="M3 7h18v12H3zM3 11h18M7 15h3"/></svg></div><h3>Cash book</h3><p>Day and night shift sales, payments, bank deposits and petty cash, in US dollars and ZiG.</p></div>
+    <div class="card"><div class="ic"><svg viewBox="0 0 24 24"><path d="M8 2v4M16 2v4M3 9h18M5 5h14a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/></svg></div><h3>Appointments and rosters</h3><p>An appointment diary with WhatsApp reminders, duty rosters, staff messages and approvals.</p></div>
+    <div class="card"><div class="ic"><svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM19 8v6M22 11h-6"/></svg></div><h3>Patient register and portal</h3><p>Each patient's history and documents, invoices that post to the cash book, and a portal where patients book appointments.</p></div>
+  </div>
+</div></section>
+
+<section id="money"><div class="wrap split">
+  <div class="head" style="margin:0"><h2>A cash book that understands Zimbabwe</h2><p>Every payment type your cashiers take, kept separate so the books always balance. ZiG payments are entered in ZiG with the day's rate and recorded at their US dollar value.</p>
+    <div class="pay"><span>USD cash</span><span>Swipe Nostro</span><span class="z">Swipe ZiG</span><span>EcoCash USD</span><span class="z">EcoCash ZiG</span><span>Bank transfer</span></div></div>
+  <ul class="list">
+    <li><b>Day and night shift sales</b>One form per shift, with each payment type in its own box.</li>
+    <li><b>Banking checks</b>See at a glance which cash sales have not yet been banked.</li>
+    <li><b>Payments and approvals</b>Pay suppliers, utilities and theatre staff, with large payments sent for approval first.</li>
+    <li><b>Petty cash</b>Its own book, with transfers in and every expense recorded.</li>
+    <li><b>Excel export</b>Hand your accountant a clean spreadsheet every month.</li>
+  </ul>
+</div></section>
+
+<section class="alt"><div class="wrap split">
+  <div class="head" style="margin:0"><h2>For owners with one hospital or many</h2><p>Each hospital gets its own name, logo, staff logins and separate records. The owner sees them all side by side.</p></div>
+  <ul class="list">
+    <li><b>Owner dashboard</b>Income, expenses, patients and appointments for each hospital, with drops flagged early.</li>
+    <li><b>Your own app on every phone</b>Each hospital installs CarePoint with its own name and logo on the home screen.</li>
+    <li><b>Safe by design</b>Two-step sign-in, a sign-in log, staff roles and automatic backups every 30 minutes.</li>
+    <li><b>Works offline</b>Staff keep working when the network drops. Everything syncs when it returns.</li>
+  </ul>
+</div></section>
+
+<section><div class="wrap">
+  <div class="head"><h2>Departments covered</h2></div>
+  <div class="depts"><span>Out-patients (OPD)</span><span>Casualty</span><span>Maternity</span><span>Pharmacy</span><span>Laboratory</span><span>Radiology</span><span>Dental</span><span>Physiotherapy</span><span>Orthopaedic clinic</span><span>Theatre</span><span>Kiosk</span><span>Stores</span><span>Vehicles and assets</span><span>HR and meetings</span></div>
+</div></section>
+
+<section class="faq" id="faq" style="padding-top:0"><div class="wrap">
+  <div class="head"><h2>Questions</h2></div>
+  <details><summary>Does CarePoint work without internet?</summary><p>Yes. Staff can keep entering records when the network is down. CarePoint saves them on the phone or computer and sends them as soon as the connection returns.</p></details>
+  <details><summary>Do we need to buy computers or a server?</summary><p>No. CarePoint runs in the browser and installs as an app on Android phones, iPhones and computers you already have. There is nothing to install on a server.</p></details>
+  <details><summary>Can it handle USD and ZiG?</summary><p>Yes. The cash book records USD cash, Swipe Nostro, Swipe ZiG, EcoCash USD, EcoCash ZiG and bank transfers separately. ZiG amounts keep their ZiG value and rate.</p></details>
+  <details><summary>Is our hospital's information kept separate and safe?</summary><p>Each hospital has its own separate records, staff logins and roles. Sign-in can require a second step, and the data is backed up automatically every 30 minutes.</p></details>
+  <details><summary>How do we get started?</summary><p>Email <a href="mailto:info@carepointzw.app">info@carepointzw.app</a> to book a demo. We set up your hospital's name and logo, create the administrator login and help your team get going.</p></details>
+</div></section>
+
+<section style="padding-top:0"><div class="wrap">
+  <div class="band"><div><h2>See CarePoint working for your hospital</h2><p>Book a short demo and we will show you around with your own departments and payment types.</p></div>
+  <div class="cta"><a class="btn light" href="mailto:info@carepointzw.app?subject=CarePoint%20demo">Book a demo</a><a class="btn ghost" href="/app">Staff sign in</a></div></div>
+</div></section>
+</main>
+
+<footer><div class="wrap">
+  <div>© <span id="yr">2026</span> CarePoint · <a href="mailto:info@carepointzw.app">info@carepointzw.app</a> · Help: <a href="mailto:support@carepointzw.app">support@carepointzw.app</a></div>
+  <a class="madeby" href="https://nexoradigitalzim.com" target="_blank" rel="noopener"><svg viewBox="0 0 100 100" aria-hidden="true"><polygon points="50,4 89.8,27 89.8,73 50,96 10.2,73 10.2,27" fill="#1E9BE9"/><polygon points="50,14 81.2,32 81.2,68 50,86 18.8,68 18.8,32" fill="none" stroke="#B6EE3A" stroke-width="3.7"/><path d="M35.3 66.9V33.1l29.4 33.8V33.1" fill="none" stroke="#fff" stroke-width="7.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="64.7" cy="33.1" r="5" fill="#B6EE3A"/></svg><span>Made by <b>Nexora Digital</b></span></a>
+</div></footer>
+<script>document.getElementById('yr').textContent = new Date().getFullYear();</script>
+</body>
+</html>
